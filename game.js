@@ -238,7 +238,7 @@
       const l = lotAt(b.index,b.returning);
       return `<tr><th>${l.name}</th><td>${money(b.price)}</td><td>${l.item==="watch" ? "留店" : money(b.sale)}</td><td class="${b.sale>=b.price ? "gain" : "loss"}">${signed(b.sale-b.price)}</td></tr>`;
     }).join("");
-    return `<div class="receipt"><table><thead><tr><th>今日收購</th><td>買入</td><td>賣出</td><td>賺賠</td></tr></thead><tbody>${rows || '<tr><th colspan="4">今天沒收寶貝</th></tr>'}</tbody></table><div class="totals"><span>鑑定 −${money(state.fees)}</span><span>店租 −150G</span><strong>結餘 <b>${money(state.gold)}</b></strong></div></div>`;
+    return `<div class="receipt"><table><thead><tr><th>今日收購</th><td>買入</td><td>賣出</td><td>賺賠</td></tr></thead><tbody>${rows || '<tr><th colspan="4">今天沒有收購</th></tr>'}</tbody></table><div class="totals"><span>鑑定 −${money(state.fees)}</span><span>店租 −150G</span><strong>結餘 <b>${money(state.gold)}</b></strong></div></div>`;
   }
   function encounterScene() {
     const t = state.trade, l = lot(), replies = characters[l.who].replies;
@@ -333,7 +333,7 @@
         break;
       }
       case "guide":
-        openModal("遊戲指南",`<dl><dt>七天湊齊 10,000G</dt><dd>從 1,500G 起家，每天招呼三位客人。點畫面，對話就會一次顯示。</dd><dt>先看貨，再談價</dt><dd>免費瞄一眼能看大概。花 80G 細查能找瑕疵。花 180G 驗真偽能查到市價。</dd><dt>每人最多砍三次</dt><dd>找到破綻就能壓價一次。出太低，她會還價。耐心歸零，她就走囉。</dd><dt>打烊自動賣出</dt><dd>熱門古物賣得更貴，每晚扣 150G 店租。星辰懷錶要留店，不能轉賣。</dd></dl>`); break;
+        openModal("遊戲指南",`<dl><dt>七天湊齊 10,000G</dt><dd>從 1,500G 起家，每天招呼三位客人。點畫面，對話就會一次顯示。</dd><dt>先看貨，再談價</dt><dd>免費瞄一眼只能看個大概；花 80G 細查可以找瑕疵；花 180G 驗真偽，連市價都查得到。</dd><dt>每人最多砍三次</dt><dd>找到破綻就能壓價一次。出價太低，客人會還價；耐心歸零，客人就走人。</dd><dt>打烊自動賣出</dt><dd>當天熱門的古物賣得更貴，每晚扣 150G 店租。星辰懷錶要留店，不能轉賣。</dd></dl>`); break;
       case "menu": openModal("營業選單",`<p>第 ${state.day} 天 ・ ${storageOK ? "進度已儲存" : "目前只能在本頁繼續遊玩"}</p>`+button("close","繼續遊玩","chat","","gold")+button("guide","遊戲指南","book")+button("gallery","結局圖鑑","gallery")+button("title","回到大廳","shop")); break;
       case "gallery": gallery(); break;
       default:

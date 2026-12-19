@@ -1,7 +1,43 @@
 "use strict";
 const PawnAudio = (() => {
   let context, muted = false;
+  let bgm, interacted = false, bgmStarted = false, resumeOnShow = false;
   try { muted = localStorage.getItem("starlight.sound") === "off"; } catch {}
+  async function playBgm() {
+    if (!interacted || muted || document.hidden || typeof Audio !== "function") return;
+    try {
+      if (!bgm) {
+        bgm = new Audio('./assets/bgm-shop.mp3');
+        bgm.loop = true;
+        bgm.preload = "auto";
+        bgm.playsInline = true;
+        bgm.setAttribute("playsinline", "");
+        bgm.volume = 0.32;
+      }
+      if (!bgm.paused) return;
+      await bgm.play();
+      bgmStarted = true;
+    } catch {
+      // A later gesture can retry if the browser blocked playback.
+      if (bgm?.paused) bgmStarted = false;
+    }
+  }
+  function onGesture() {
+    interacted = true;
+    if (!bgmStarted) playBgm();
+  }
+  for (const event of ["pointerdown", "click", "keydown", "touchend"]) {
+    document.addEventListener(event, onGesture, { capture: true, passive: true });
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      resumeOnShow = bgmStarted && !muted && !bgm.paused;
+      bgm?.pause();
+    } else if (resumeOnShow) {
+      resumeOnShow = false;
+      playBgm();
+    }
+  });
   function init() {
     try {
       const Audio = window.AudioContext || window.webkitAudioContext;
@@ -40,8 +76,15 @@ const PawnAudio = (() => {
   function toggle() {
     muted=!muted;
     try { localStorage.setItem("starlight.sound",muted?"off":"on"); } catch {}
-    if (muted) { try { context?.suspend().catch(()=>{}); } catch {} }
-    else play("coin");
+    if (muted) {
+      resumeOnShow = false;
+      bgm?.pause();
+      try { context?.suspend().catch(()=>{}); } catch {}
+    } else {
+      if (document.hidden) resumeOnShow = bgmStarted;
+      else playBgm();
+      play("coin");
+    }
   }
   document.addEventListener("pointerdown",init,{once:true});
   document.addEventListener("keydown",init,{once:true});

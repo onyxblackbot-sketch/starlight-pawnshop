@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  const { characters, items, news, encounters, watchReturn, endings } = PawnData;
+  const { characters, items, news, encounters, watchReturn, endings, story, openingOffer } = PawnData;
   const paths={
     book:'<path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zM12 5v15"/>',
     gallery:'<rect x="6" y="5" width="13" height="16" rx="1.5"/><path d="m4 17-2-14 13-2m-2 8 3 4-3 4-3-4z"/>',
@@ -92,7 +92,7 @@
   }
   function appraisal() {
     const l = lot(), level = state.trade.level;
-    if (l.item === "watch") return (level === 1 ? l.hint : l.detail) + "這只得留著，不能轉賣喔。";
+    if (l.item === "watch") return level === 1 ? l.hint : l.detail;
     if (level === 1) {
       const range = [.6,1.6].map(f => (Math.round(l.value * f / 10) * 10).toLocaleString("zh-TW")).join("～");
       return l.hint + "粗估 " + range + "G。";
@@ -102,13 +102,13 @@
   }
   function appraisalSlip() {
     const l = lot(), level = state.trade.level;
-    if (l.item === "watch") return "";
+    if (l.item === "watch") return '<div class="appraisal-slip">'+icon("key")+'<small>留店保管</small><strong>不可轉賣</strong></div>';
     const [tag,bonus] = news[state.day-1];
     const rate = l.tag === tag ? 1 + bonus / 100 : 1;
     const exact = level === 3;
     const factors = level === 1 ? [.6,1.6] : [.9,1.12];
     const estimate = exact ? money(resale(l)) : factors.map(f => Math.round(l.value*f*rate/10)*10).map(n=>n.toLocaleString("zh-TW")).join("～")+"G";
-    return `<div class="appraisal-slip">${icon("scale")}<div><small>${exact ? "今晚賣價" : "今晚預估賣價"}</small><strong>${estimate}</strong></div>${rate>1 ? `<span>含${tag}加成<br><b>+${bonus}%</b></span>` : ""}</div>`;
+    return `<div class="appraisal-slip">${icon("scale")}<div><small>${exact ? "今晚賣價" : "今晚預估賣價"}</small><strong>${estimate}</strong></div>${rate>1 ? `<span>${tag}行情 <b>+${bonus}%</b></span>` : ""}</div>`;
   }
   function specialReady() { return state.trade.level >= 2 && lot().flaw && !state.trade.used; }
   function offer(kind) {
@@ -180,7 +180,15 @@
   function revealLine() {
     clearInterval(timer);
     timer = 0;
-    if ($("#line")) $("#line").textContent = line;
+    const el = $("#line");
+    if (el) {
+      if (state?.phase === "report") {
+        const end = line.indexOf("。") + 1;
+        const clue = document.createElement("mark");
+        clue.textContent = line.slice(0,end);
+        el.replaceChildren(clue,line.slice(end));
+      } else el.textContent = line;
+    }
     panel.classList.remove("typing");
     const choices = panel.querySelector(".choices");
     if (choices) choices.inert = false;
@@ -208,17 +216,18 @@
   }
   function title() {
     portrait("keeper");
-    $("#stage-ui").innerHTML = `<div class="signature"><small>當鋪助手</small><b>墨墨</b><i></i></div>`;
-    panel.innerHTML = `<div class="title-art">${compass}</div><div class="title-heading"><div class="wordmark"><i></i>STARLIGHT PAWNSHOP<i></i></div><h1>星塵當鋪</h1><p>7 天還清 <b>10,000</b> 金幣，不然店就沒了！</p></div><div class="title-actions">${saved ? button("continue","繼續營業","key","第 "+saved.day+" 天","gold") + button("start","開始營業","shop") : button("start","開始營業","key","","gold")}${button("gallery","結局圖鑑","gallery",archive.unlocked.length+" / 4")}</div><div class="best">${icon("trophy")}最高紀錄 <b>${money(archive.best)}</b></div>`;
+    $("#stage-ui").innerHTML = `<div class="signature"><small>精靈助手</small><b>墨墨</b></div>`;
+    panel.innerHTML = `<div class="title-art">${compass}</div><div class="title-heading"><div class="wordmark"><i></i>STARLIGHT PAWNSHOP<i></i></div><h1>星塵當鋪</h1><p>七天，<b>10,000</b> 金幣。守住爺爺留下的店。</p></div><div class="title-actions">${saved ? button("continue","繼續營業","key","第 "+saved.day+" 天","gold") + button("start","開始營業","shop") : button("start","開始營業","key","","gold")}${button("gallery","結局圖鑑","gallery",archive.unlocked.length+" / 4")}</div><div class="best">${icon("trophy")}最高紀錄 <b>${money(archive.best)}</b></div>`;
   }
-  function stageInfo() {
+  function stageInfo(showPatience = true) {
     const t = state.trade, l = lot(), pct = t.patience;
-    return `<div class="patience">${icon("heart")}<span>耐心 <b>${pct}%</b></span><i><em style="width:${pct}%;background:${pct>65 ? "#accea1" : pct>30 ? "#e3b96b" : "#eb9391"}"></em></i></div><button class="relic" data-act="inspect" aria-label="放大查看${l.name}，開價 ${money(t.ask)}"><span class="relic-image"><img src="${items[l.item].image}" alt=""><i>${icon("lens")}</i></span><strong>${l.name}</strong><small>開價 ${money(t.ask)}</small></button>`;
+    const patience = `<div class="patience">${icon("heart")}<span>耐心 <b>${pct}%</b></span><i><em style="width:${pct}%;background:${pct>65 ? "#accea1" : pct>30 ? "#e3b96b" : "#eb9391"}"></em></i></div>`;
+    return (showPatience ? patience : "") + `<button class="relic" data-act="inspect" aria-label="放大查看${l.name}，開價 ${money(t.ask)}"><span class="relic-image"><img src="${items[l.item].image}" alt=""><span class="category">${l.tag}</span><i>${icon("lens")}</i></span><strong>${l.name}</strong><small>開價 <b>${money(t.ask)}</b></small></button>`;
   }
   function scene(who,context,text,buttons,body = "") {
     portrait(who);
     const c = characters[who];
-    panel.innerHTML = `<div class="speech" role="button" tabindex="0" aria-label="顯示整句"><div class="speaker"><strong>${c.name}</strong><span>${c.role}</span></div><span class="context">${context}</span><p id="line" aria-hidden="true"></p><span class="sr" role="status">${text}</span></div>${body}<div class="choices">${buttons}</div>`;
+    panel.innerHTML = `<div class="dialogue-body"><div class="speech" role="button" tabindex="0" aria-label="顯示整句"><div class="speaker"><strong>${c.name}</strong><span>${c.role}</span></div><span class="context">${context}</span><p id="line" aria-hidden="true"></p><span class="sr" role="status">${text}</span></div>${body}</div><div class="choices">${buttons}</div>`;
     typeLine(text);
   }
   const forward = (act,label = "下一句") => button(act,label,"chat","","gold");
@@ -227,28 +236,28 @@
       const l = lotAt(b.index,b.returning);
       return `<tr><th>${l.name}</th><td>${money(b.price)}</td><td>${l.item==="watch" ? "留店" : money(b.sale)}</td><td class="${b.sale>=b.price ? "gain" : "loss"}">${signed(b.sale-b.price)}</td></tr>`;
     }).join("");
-    return `<div class="receipt"><table><thead><tr><th>今日收購</th><td>買入</td><td>賣出</td><td>賺賠</td></tr></thead><tbody>${rows || '<tr><th colspan="4">今天沒收寶貝</th></tr>'}</tbody></table><div class="expenses">估價費 −${money(state.fees)} <span>店租 −150G</span></div><div class="balance">結餘金幣 <b>${money(state.gold)}</b></div></div>`;
+    return `<div class="receipt"><table><thead><tr><th>今日收購</th><td>買入</td><td>賣出</td><td>賺賠</td></tr></thead><tbody>${rows || '<tr><th colspan="4">今天沒收寶貝</th></tr>'}</tbody></table><div class="totals"><span>鑑定 −${money(state.fees)}</span><span>店租 −150G</span><strong>結餘 <b>${money(state.gold)}</b></strong></div></div>`;
   }
   function encounterScene() {
     const t = state.trade, l = lot(), replies = characters[l.who].replies;
     const feeButton = (level, label, fee, symbol) => button("appraise-"+level,label,symbol,money(fee),level===1?"fav":"",fee>0 && state.gold<fee);
     const context = "來客 " + (state.index+1) + " / 3";
     if (state.phase === "arrival") {
-      scene(l.who,context,l.speech+"開價 "+money(t.ask)+"。",
-        feeButton(1,"免費瞄一眼",0,"lens")+feeButton(2,"叫墨墨細查",80,"book")+feeButton(3,"魔導驗真偽",180,"star")+button("negotiate","不驗了，直接談價","chat","","quiet"));
+      scene(l.who,context,l.speech,
+        feeButton(1,"免費瞄一眼",0,"lens")+feeButton(2,"叫墨墨細查",80,"book")+feeButton(3,"魔導驗真偽",180,"star")+button("negotiate","直接談價","chat","","quiet"));
     } else if (state.phase === "report") {
       scene("keeper","估價結果",appraisal(),forward("negotiate","開始談價")+
-        (t.level===1 ? feeButton(3,"再驗一次真偽",180,"star") : ""),appraisalSlip());
+        (t.level===1 ? feeButton(3,"魔導驗真偽",180,"star") : ""),appraisalSlip());
     } else if (state.phase === "bargain") {
-      const text = t.round ? replies[t.accepted?0:1]+"就 "+money(t.ask)+"。" + (t.round===3 ? "最後的價錢了。" : "") : "這件我開 "+money(t.ask)+"。妳怎麼說？";
+      const text = t.round ? replies[t.accepted?0:1]+"開 "+money(t.ask)+"。" + (t.round===3 ? "最後的價錢了。" : "") : openingOffer[l.who];
       const poor = state.gold < t.ask;
-      let choices = button("buy",poor ? "金幣不足" : "成交！收下", "coin",money(t.ask),"gold",poor);
+      let choices = button("buy",poor ? "金幣不足" : "收下", "coin",money(t.ask),"gold",poor);
       if (t.round < 3) {
         const special = specialReady();
-        choices += button(special?"special":"gentle",special?"抓破綻壓價":"溫和砍價",special?"bolt":"scale","開 "+money(offer(special?"special":"gentle")));
-        choices += button("hard","狠狠殺價","fire","開 "+money(offer("hard")));
+        choices += button(special?"special":"gentle",special?"破綻壓價":"溫和砍價",special?"bolt":"scale",money(offer(special?"special":"gentle")));
+        choices += button("hard","狠狠殺價","fire",money(offer("hard")));
       }
-      scene(l.who,"談價 "+t.round+" / 3",text,choices+button("decline","太貴了，不收","close","","quiet"));
+      scene(l.who,"談價 "+t.round+" / 3",text,choices+button("decline","婉拒收購","close","","quiet"));
     } else {
       const bought = t.outcome === "bought";
       if (bought) $("#stage-ui").insertAdjacentHTML("beforeend",'<div class="seal">成交！</div>');
@@ -258,7 +267,7 @@
   function render() {
     clearInterval(timer);
     timer = 0;
-    panel.classList.remove("typing");
+    panel.classList.remove("typing","deal-glow");
     const phase = state?.phase || "title";
     game.dataset.scene = phase;
     game.classList.toggle("night",["night","collection","ending"].includes(phase));
@@ -269,17 +278,18 @@
     if (encounter) return encounterScene();
     switch (phase) {
       case "intro":
-        scene(state.beat ? "guild" : "keeper","開店第一天",state.beat ? "妳爺爺欠公會 10,000G。七天後我來收，少一枚，店就查封。" : "老闆，鑰匙給妳！爺爺失蹤前留了 1,500G。咦，這麼早就有客人？",forward("advance"));
+        scene(state.beat ? "guild" : "keeper","開店第一天",story.intro[state.beat],forward("advance"));
         break;
       case "morning": scene("keeper","今日行情",news[state.day-1][2],forward("open-shop","開門迎客！")); break;
       case "reveal":
-        scene(state.beat ? "keeper" : "shadow","星辰懷錶",state.beat ? "原來爺爺藏在鐘塔！得保住櫃檯的星盤，懷錶才能帶他回家。" : "第七顆星在倒轉。妳爺爺躲進鐘塔前，把這只錶交給了我。",forward("advance",state.beat ? "把懷錶收好" : "下一句"));
+        $("#stage-ui").innerHTML = stageInfo(false);
+        scene(state.beat ? "keeper" : "shadow","星辰懷錶",story.reveal[state.beat],forward("advance",state.beat ? "把懷錶收好" : "下一句"));
         break;
       case "night":
-        scene("keeper","打烊算帳",state.bought.length ? "打烊啦！今晚的賣價已經算進行情加成囉。" : "今天沒收寶貝，租金我先放進信封囉。",forward("tomorrow",state.day===7 ? "見維多利亞" : "進入第 "+(state.day+1)+" 天"),settlement());
+        scene("keeper","打烊算帳",story.night[state.bought.length ? 0 : 1],forward("tomorrow",state.day===7 ? "見維多利亞" : "進入第 "+(state.day+1)+" 天"),settlement());
         break;
       case "collection":
-        scene("guild","第七夜・收帳",state.gold>=10000 ? "七天到了。一萬枚，剛好。拿好借據，這間店歸妳了。" : "七天到了。錢沒湊齊。抽屜裡的私人物品，妳現在可以拿走。",forward("collect"));
+        scene("guild","第七夜・收帳",story.collection[state.gold>=10000 ? 0 : 1],forward("collect"));
         break;
       case "ending": {
         const [type,name,who,lines] = endings[state.ending];
@@ -291,6 +301,7 @@
   }
 
   function openModal(title,html) {
+    modal.classList.remove("showcase");
     modal.innerHTML = `<div class="modal-head"><h2 id="modal-title">${title}</h2>${tool("close","關閉","close")}</div>${html}`;
     if (!modal.open) modal.showModal();
     modal.querySelector("button").focus({preventScroll:true});
@@ -309,7 +320,11 @@
       case "market": openModal("今日行情",`<p>${news[state.day-1][2]}</p>`); break;
       case "inspect": {
         const l = lot(), item = items[l.item];
-        openModal(l.name,`<img class="inspect" src="${item.image}" alt="${l.name}"><div class="inspect-tag">${l.tag}古物 <b>開價 ${money(state.trade.ask)}</b></div><p>${item.detail}</p>`);
+        const level = state.trade.level;
+        const clues = level ? [l.hint.split("。")[0]] : [];
+        if (level >= 2) clues.push(l.detail.split("。")[0],l.grade);
+        openModal(l.name,`<div class="exhibit"><img class="inspect" src="${item.image}" alt="${l.name}"><span class="category">${l.tag}</span></div><div class="inspect-tag"><span>來客開價</span><b>${money(state.trade.ask)}</b></div><p class="lore">${l.lore}</p><div class="findings"><strong>${icon("lens")} 鑑定線索</strong><p>${clues.length ? clues.join(" · ") : "尚未鑑定"}</p></div><small class="dismiss">輕點任一處收起</small>`);
+        modal.classList.add("showcase");
         break;
       }
       case "guide":
@@ -326,6 +341,7 @@
   }
   function handle(action) {
     if (utility(action)) return;
+    const oldPatience = state?.trade?.patience;
     if (action==="start" && saved) {
       openModal("重新開始營業？","<p>這會換掉目前的進度。結局圖鑑和最高紀錄會保留。</p>"+button("new","從第一天開始","key","","gold")+button("close","保留進度","book"));
       return;
@@ -363,6 +379,11 @@
       try { localStorage.removeItem(saveKey); } catch {}
     } else save();
     render();
+    if (action.startsWith("appraise-")) $(".relic")?.classList.add("scanning");
+    if (["hard","gentle","special"].includes(action) && state.trade.patience < oldPatience) {
+      $(".patience")?.classList.add("shaken");
+    }
+    if (action === "buy" && state.trade.outcome === "bought") panel.classList.add("deal-glow");
   }
   document.addEventListener("click",event => {
     const btn = event.target.closest("[data-act]");
@@ -378,9 +399,12 @@
   document.addEventListener("keydown",event => {
     if (event.target.closest(".speech") && ["Enter"," "].includes(event.key)) { event.preventDefault(); revealLine(); }
   });
-  modal.addEventListener("click",event => { if (event.target===modal) {
-    const r = modal.getBoundingClientRect();
-    if (event.clientX<r.left || event.clientX>r.right || event.clientY<r.top || event.clientY>r.bottom) modal.close();
-  }});
+  modal.addEventListener("click",event => {
+    if (modal.classList.contains("showcase")) { event.stopPropagation(); modal.close(); return; }
+    if (event.target === modal) {
+      const r = modal.getBoundingClientRect();
+      if (event.clientX<r.left || event.clientX>r.right || event.clientY<r.top || event.clientY>r.bottom) modal.close();
+    }
+  });
   render();
 })();

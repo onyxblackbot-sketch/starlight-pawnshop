@@ -97,8 +97,8 @@
       const range = [.6,1.6].map(f => (Math.round(l.value * f / 10) * 10).toLocaleString("zh-TW")).join("～");
       return l.hint + "粗估 " + range + "G。";
     }
-    if (level === 2) return l.detail + "大概值 " + money(Math.round(l.value / 50) * 50) + "。";
-    return l.detail + "市價 " + money(l.value) + "。";
+    const price = level === 2 ? "約值 " + money(Math.round(l.value / 50) * 50) : "市價 " + money(l.value);
+    return l.detail.slice(0,-1) + "，" + price + "。";
   }
   function appraisalSlip() {
     const l = lot(), level = state.trade.level;
@@ -207,12 +207,14 @@
     },24);
   }
   reduce.addEventListener("change",() => { if (reduce.matches && timer) revealLine(); });
+  actor.addEventListener("load", () => {
+    if (!reduce.matches) actor.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease" });
+  });
   function portrait(who) {
     if (actor.dataset.who === who) return;
     actor.dataset.who = who;
     actor.src = characters[who].image;
     actor.alt = characters[who].name;
-    if (!reduce.matches) actor.animate([{ opacity:.15, transform:"translateY(12px)" },{ opacity:1, transform:"translateY(0)" }],{duration:420,easing:"ease-out"});
   }
   function title() {
     portrait("keeper");
@@ -243,13 +245,16 @@
     const feeButton = (level, label, fee, symbol) => button("appraise-"+level,label,symbol,money(fee),level===1?"fav":"",fee>0 && state.gold<fee);
     const context = "來客 " + (state.index+1) + " / 3";
     if (state.phase === "arrival") {
-      scene(l.who,context,l.speech,
+      scene(l.who,context,l.speech + "開價 " + money(t.ask) + "。",
         feeButton(1,"免費瞄一眼",0,"lens")+feeButton(2,"叫墨墨細查",80,"book")+feeButton(3,"魔導驗真偽",180,"star")+button("negotiate","直接談價","chat","","quiet"));
     } else if (state.phase === "report") {
       scene("keeper","估價結果",appraisal(),forward("negotiate","開始談價")+
         (t.level===1 ? feeButton(3,"魔導驗真偽",180,"star") : ""),appraisalSlip());
     } else if (state.phase === "bargain") {
-      const text = t.round ? replies[t.accepted?0:1]+"開 "+money(t.ask)+"。" + (t.round===3 ? "最後的價錢了。" : "") : openingOffer[l.who];
+      const ask = money(t.ask);
+      const text = t.round
+        ? replies[t.accepted ? 0 : 1] + (t.round === 3 ? "最後出價 " : "就算 ") + ask + "。"
+        : openingOffer[l.who](ask);
       const poor = state.gold < t.ask;
       let choices = button("buy",poor ? "金幣不足" : "收下", "coin",money(t.ask),"gold",poor);
       if (t.round < 3) {

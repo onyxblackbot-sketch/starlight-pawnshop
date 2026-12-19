@@ -10,8 +10,11 @@
   --sans: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans CJK TC", "Microsoft JhengHei", sans-serif;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; }
-body { background: #080608; color: var(--ivory); font: 16px/1.55 var(--sans); }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%; height: 100dvh;
+  overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; background: #080608;
+}
+body { color: var(--ivory); font: 16px/1.55 var(--sans); }
 button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 button:disabled { cursor: default; }
 button:focus-visible, [tabindex]:focus-visible { outline: 2px solid #fff1ba; outline-offset: -3px; }
@@ -19,33 +22,37 @@ button:active:not(:disabled) { filter: brightness(1.15); }
 .icon { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .surround { position: fixed; inset: 0; overflow: hidden; pointer-events: none; background: #080608; }
-@media (min-width: 461px) {
+@media (min-width: 520px) {
   .surround { background: linear-gradient(0deg, #080608 1%, #0c090ce8 32%, #100d10cb 76%, #080608ed), url("./assets/bg-shop-night.webp") center / cover; }
   .surround::before, .surround::after {
     content: ""; position: absolute; left: 50%; top: 50%; width: min(88vw,1250px); aspect-ratio: 1;
     transform: translate(-50%, -50%); border: 1px solid #b8955023; border-radius: 50%;
     box-shadow: 0 0 0 8px #0c090a1a, 0 0 0 9px #bc955019, inset 0 0 0 35px #100c1008, inset 0 0 0 36px #aa874d18;
   }
-  .surround::after { width: min(74vw,1050px); background: repeating-conic-gradient(from 0deg,#b1986838 0deg .15deg,transparent .15deg 3deg); mask: radial-gradient(closest-side,transparent calc(100% - 7px),black calc(100% - 7px)); }
+  .surround::after {
+    width: min(74vw,1050px); background: repeating-conic-gradient(from 0deg,#b1986838 0deg .15deg,transparent .15deg 3deg);
+    -webkit-mask: radial-gradient(closest-side,transparent calc(100% - 7px),black calc(100% - 7px));
+    mask: radial-gradient(closest-side,transparent calc(100% - 7px),black calc(100% - 7px));
+  }
   .surround i { position: absolute; height: 1px; width: calc((100% - 430px) / 2 - 28px); top: 50%; left: 14px; background: linear-gradient(90deg, transparent,#90713f4d,transparent); }
   .surround i + i { left: auto; right: 14px; }
   .surround i::before { content: "✧"; position: absolute; left: 48%; top: 50%; transform: translate(-50%,-50%); font: 30px Georgia,serif; color: #a4895464; }
   #game { border-inline: 1px solid #846a458a; box-shadow: 0 0 75px 15px #050405bf; }
 }
 #game {
-  isolation: isolate; position: fixed; inset: 0;
+  isolation: isolate; position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100dvh);
   overflow: hidden; background: var(--ink);
   --dock-height: 176px;
   --dock-bottom: max(10px,env(safe-area-inset-bottom));
   --dock-top-space: calc(var(--dock-height) + var(--dock-bottom));
 }
-@media (width > 430px) {
+@media (min-width: 520px) {
   #game { position: relative; inset: auto; max-width: 430px; height: 100vh; height: 100dvh; margin: 0 auto; }
 }
 #game:has(.choices > :nth-child(3)) { --dock-height: 240px; }
 #game[data-scene="report"] { --dock-height: 238px; }
 #hud {
-  position: absolute; inset: 0 0 auto; z-index: 5; min-height: calc(46px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 8px 0 12px;
+  position: absolute; top: 0; left: 0; right: 0; z-index: 5; height: 46px; min-height: 46px; padding: 0 8px 0 12px;
   display: flex; align-items: center; justify-content: space-between; gap: 5px; flex: none;
   background: linear-gradient(180deg, #171315f2, #171315c2); border-bottom: 1px solid #997b4f7d;
   font-variant-numeric: tabular-nums;
@@ -72,12 +79,13 @@ button:active:not(:disabled) { filter: brightness(1.15); }
   display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center;
   transform: none;
   filter: brightness(1.12) saturate(1.05);
-  mask-image: radial-gradient(ellipse 65% 110% at 50% 65%,#000 58%,#000e 73%,transparent 98%);
+  -webkit-mask-image: radial-gradient(ellipse 65% 110% at 50% 65%,#000 60%,#000e 73%,transparent 98%);
+  mask-image: radial-gradient(ellipse 65% 110% at 50% 65%,#000 60%,#000e 73%,transparent 98%);
 }
 .shadows { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(0deg,#130e13e8,transparent 23%),radial-gradient(ellipse at 50% 36%,transparent 45%,#100b133b 76%,#0d0a1073); }
 #stage-ui { position: absolute; inset: 0; pointer-events: none; }
 #stage-ui button { pointer-events: auto; }
-.patience { position: absolute; top: calc(58px + env(safe-area-inset-top)); left: 13px; display: grid; grid-template-columns: 13px auto; gap: 3px 5px; align-items: center; padding: 6px 10px 7px; border: 1px solid #9e8358a8; border-radius: 9px; background: #171315e8; box-shadow: 0 3px 9px #0005; font-size: 11px; }
+.patience { position: absolute; top: 56px; left: 13px; display: grid; grid-template-columns: 13px auto; gap: 3px 5px; align-items: center; padding: 6px 10px 7px; border: 1px solid #9e8358a8; border-radius: 9px; background: #171315e8; box-shadow: 0 3px 9px #0005; font-size: 11px; }
 .patience .icon { width: 13px; height: 13px; color: #dec18a; }
 .patience b { font-family: Georgia,serif; font-size: 12px; }
 .patience i { grid-column: 1/-1; display: block; height: 3px; background: #4a403a; overflow: hidden; border-radius: 2px; }
@@ -160,7 +168,7 @@ button:active:not(:disabled) { filter: brightness(1.15); }
 #game[data-scene="title"] {
   background: #151114;
 }
-[data-scene="title"] #hud { position: absolute; top: 0; left: 0; right: 0; padding: max(16px,env(safe-area-inset-top)) 19px 0; background: linear-gradient(0deg,transparent,#100c11a3); border: 0; align-items: flex-start; }
+[data-scene="title"] #hud { padding: 12px 16px 0; background: linear-gradient(0deg,transparent,#100c11a3); border: 0; align-items: flex-start; }
 .title-place { gap: 7px; color: #f2debc; font: 600 12px var(--serif); letter-spacing: .15em; padding: 7px 11px; background: #171316d9; border: 1px solid #90734f; border-radius: 16px; }
 .title-place .icon { width: 14px; height: 14px; }
 [data-scene="title"] .tools { gap: 7px; }
@@ -168,11 +176,9 @@ button:active:not(:disabled) { filter: brightness(1.15); }
 [data-scene="title"] #stage { overflow: hidden; background-position: 40% center; }
 [data-scene="title"] #stage::before { background: linear-gradient(180deg,#110c11a1,transparent 18%),linear-gradient(90deg,#160f16a1,#1b141927 45%,#1810185e); }
 [data-scene="title"] .shadows { background: linear-gradient(0deg,#100d12 2%,#130e14e8 23%,#140f14b0 39%,transparent 64%),linear-gradient(90deg,#160f1940,transparent 46%); }
-.signature { position: absolute; left: 29px; bottom: calc(var(--title-height) + 30px); padding-left: 10px; border-left: 1px solid #d7b67c; display: grid; gap: 3px; text-shadow: 0 1px 7px #000,0 0 12px #000; }
+.signature { position: absolute; left: 29px; bottom: 100%; padding-left: 10px; border-left: 1px solid #d7b67c; display: grid; gap: 3px; text-shadow: 0 1px 7px #000,0 0 12px #000; }
 .signature small { color: #ebd5b1; font: 500 10px var(--sans); letter-spacing: .2em; }
 .signature b { font: 700 20px/1.35 var(--serif); letter-spacing: .14em; }
-[data-scene="title"] { --title-height: 290px; }
-[data-scene="title"]:has([data-act="continue"]) { --title-height: 344px; }
 [data-scene="title"] #panel { height: auto; inset: auto 0 0; padding: 0 29px max(24px,env(safe-area-inset-bottom)); gap: 0; background: transparent; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 [data-scene="title"]::after {
@@ -266,7 +272,6 @@ dialog .choice + .choice { margin-top: 7px; }
   [data-scene="title"] #panel { padding-bottom: max(13px,env(safe-area-inset-bottom)); }
   .title-actions .choice { min-height: 44px; }
   .title-heading h1 { font-size: 47px; }
-  .signature { bottom: calc(var(--title-height) - 20px); }
 }
 @media (max-height: 540px) {
   .relic { width: 88px; right: 9px; bottom: calc(var(--dock-top-space) + 6px); }

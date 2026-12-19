@@ -218,8 +218,7 @@
   }
   function title() {
     portrait("keeper");
-    $("#stage-ui").innerHTML = `<div class="signature"><small>精靈助手</small><b>墨墨</b></div>`;
-    panel.innerHTML = `<div class="title-art">${compass}</div><div class="title-heading"><div class="wordmark"><i></i>STARLIGHT PAWNSHOP<i></i></div><h1>星塵當鋪</h1><p>七天，<b>10,000</b> 金幣。守住爺爺留下的店。</p></div><div class="title-actions">${saved ? button("continue","繼續營業","key","第 "+saved.day+" 天","gold") + button("start","開始營業","shop") : button("start","開始營業","key","","gold")}${button("gallery","結局圖鑑","gallery",archive.unlocked.length+" / 4")}</div><div class="best">${icon("trophy")}最高紀錄 <b>${money(archive.best)}</b></div>`;
+    panel.innerHTML = `<div class="signature"><small>精靈助手</small><b>墨墨</b></div><div class="title-art">${compass}</div><div class="title-heading"><div class="wordmark"><i></i>STARLIGHT PAWNSHOP<i></i></div><h1>星塵當鋪</h1><p>七天，<b>10,000</b> 金幣。守住爺爺留下的店。</p></div><div class="title-actions">${saved ? button("continue","繼續營業","key","第 "+saved.day+" 天","gold") + button("start","開始營業","shop") : button("start","開始營業","key","","gold")}${button("gallery","結局圖鑑","gallery",archive.unlocked.length+" / 4")}</div><div class="best">${icon("trophy")}最高紀錄 <b>${money(archive.best)}</b></div>`;
   }
   function stageInfo(showPatience = true) {
     const t = state.trade, l = lot(), pct = t.patience;
@@ -411,5 +410,16 @@
       if (event.clientX<r.left || event.clientX>r.right || event.clientY<r.top || event.clientY>r.bottom) modal.close();
     }
   });
+  function syncViewportHeight() {
+    const height = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    document.documentElement.style.setProperty("--app-h", Math.floor(height) + "px");
+    if (window.scrollX !== 0 || window.scrollY !== 0) window.scrollTo(0, 0);
+  }
+  window.addEventListener("resize", syncViewportHeight);
+  window.addEventListener("orientationchange", syncViewportHeight);
+  window.addEventListener("scroll", syncViewportHeight, { passive: true });
+  window.visualViewport?.addEventListener("resize", syncViewportHeight);
+  window.visualViewport?.addEventListener("scroll", syncViewportHeight, { passive: true });
+  syncViewportHeight();
   render();
 })();

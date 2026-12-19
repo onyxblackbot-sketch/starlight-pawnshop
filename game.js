@@ -1,11 +1,6 @@
 "use strict";
 (() => {
-  const {characters,items,news,encounters,watchReturn,endings}=PawnData;
-  const main=document.querySelector("#app"), header=document.querySelector("#header"), modal=document.querySelector("#modal");
-  const gold=n=>n.toLocaleString("zh-TW");
-  const signed=n=>(n>=0?"+":"")+gold(n);
-  const digit=n=>String(n).padStart(2,"0");
-  const cn=["零","一","二","三","四","五","六","七"];
+  const { characters, items, news, encounters, watchReturn, endings } = PawnData;
   const paths={
     book:'<path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zM12 5v15"/>',
     gallery:'<rect x="6" y="5" width="13" height="16" rx="1.5"/><path d="m4 17-2-14 13-2m-2 8 3 4-3 4-3-4z"/>',
@@ -29,239 +24,363 @@
   };
   const icon=n=>'<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">'+paths[n]+'</svg>';
   const compass='<svg class="sigil" viewBox="0 0 56 56" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="28" cy="28" r="17"/><circle cx="28" cy="28" r="20" stroke-dasharray="19 3 1 3"/><path d="m28 1 4 20 13-10-10 13 20 4-20 4 10 13-13-10-4 20-4-20-13 10 10-13-20-4 20-4-10-13 13 10z"/><path d="m28 7 3 18 18 3-18 3-3 18-3-18-18-3 18-3z" fill="currentColor"/><circle cx="28" cy="28" r="3.5" fill="#261e18"/></svg>';
-  const corners=["tl","tr","bl","br"].map(c=>'<span aria-hidden="true" class="corner '+c+'">✧</span>').join("");
-  const btn=(act,label,style="",symbol="",disabled=false)=>`<button class="btn ${style}" data-act="${act}" ${disabled?"disabled":""}>${symbol?icon(symbol):""}${label}</button>`;
-  const portrait=(id,cls="")=>`<img class="portrait ${cls}" src="${characters[id].image}" alt="${characters[id].name}">`;
-  const keys=Object.keys(items), saveKey="starlight.ledger.v1", recordKey="starlight.archive.v1";
-  function read(key){try{return JSON.parse(localStorage.getItem(key));}catch{return null;}}
-  function write(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}}
-  let state=null, memorySave=read(saveKey), storageOK=true;
-  if (!memorySave || !Number.isInteger(memorySave.day) || memorySave.day<1 || memorySave.day>7 || !["intro","morning","trade","result","reveal","night","collection"].includes(memorySave.phase)) memorySave=null;
-  const history=read(recordKey)||{};
-  const archive={best:Number(history.best)||0,unlocked:Array.isArray(history.unlocked)?history.unlocked:[]};
-  function save(){memorySave=structuredCopy(state);storageOK=write(saveKey,state);}
-  function structuredCopy(obj){return JSON.parse(JSON.stringify(obj));}
-  function clearSave(){memorySave=null;try{localStorage.removeItem(saveKey);}catch{}}
-  function current(){
-    if(state.trade?.returnWatch)return watchReturn;
-    return encounters[state.day-1][state.index];
+  Object.assign(paths, {
+    heart: '<path d="M12 20S2 14 2 8.5C2 3 9 2 12 7c3-5 10-4 10 1.5C22 14 12 20 12 20Z"/>',
+    chat: '<path d="M3 4h18v13H9l-5 4v-4H3zM7 9h10M7 12h6"/>',
+    scale: '<path d="M12 3v17M5 21h14M3 7l18-2M6 7l-4 8h8zm12-2-4 8h8z"/>',
+    fire: '<path d="M13 2c2 7-4 7-2 11 2-1 4-3 4-6 7 6 7 14-3 15-9-1-11-8-4-15 0 5 1 5 2 5-1-4 4-6 3-10z"/>',
+    bolt: '<path d="m14 2-11 12h8l-1 8L21 9h-8z"/>'
+  });
+  const $ = selector => document.querySelector(selector);
+  const game = $("#game"), hud = $("#hud"), actor = $("#actor"), panel = $("#panel"), modal = $("#modal");
+  const money = number => number.toLocaleString("zh-TW") + "G";
+  const signed = number => (number >= 0 ? "+" : "−") + money(Math.abs(number));
+  const saveKey = "starlight.ledger.v2", archiveKey = "starlight.archive.v1";
+  function read(key) {
+    try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
   }
-  function resale(lot){return lot.item==="watch"?0:Math.round(lot.value*(lot.tag===news[state.day-1][2]?1+news[state.day-1][3]/100:1));}
-  function newRun(){
-    state={day:1,index:0,phase:"intro",intro:0,gold:1500,opening:1500,fees:0,bought:[],deals:0,fakes:0,hasPocketwatch:false};
-    save();render();
+  function write(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
   }
-  function beginTrade(){
-    state.phase="trade";
-    const returnWatch=state.day===6 && state.index===1 && !state.hasPocketwatch;
-    const lot=returnWatch?watchReturn:encounters[state.day-1][state.index];
-    state.trade={returnWatch,ask:lot.ask,patience:100,round:0,level:0,used:false,reply:lot.speech,custom:false,offer:Math.round(lot.ask*.8)};
-    save();render();
-  }
-  function openModal(title,body,cls=""){
-    modal.className=cls;modal.innerHTML=`<div class="modal-head"><h2 id="modal-title">${title}</h2><button class="tool" data-act="close" aria-label="關閉">${icon("close")}</button></div>${body}`;
-    if(!modal.open)modal.showModal();
-    modal.querySelector("[data-act=close]").focus({preventScroll:true});
-  }
-  function askRestart(){
-    openModal("重新開張",'<p>重新開張會以第一天的帳本取代目前進度。已解鎖的結局與最高紀錄會保留。</p><div class="actions">'+btn("new","重新開張","primary","key")+btn("close","保留進度")+'</div>');
-  }
-  function soundButton(){
-    return `<button class="sound" data-act="sound" aria-label="${PawnAudio.muted?"開啟音效":"關閉音效"}" aria-pressed="${!PawnAudio.muted}" title="${PawnAudio.muted?"開啟音效":"關閉音效"}">${icon(PawnAudio.muted?"mute":"sound")}</button>`;
-  }
-  function headerView(){
-    const brand='<div class="brand">'+compass+'<span>星塵當鋪</span></div>';
-    header.classList.toggle('saved-title', !state && Boolean(memorySave));
-    if(!state)header.innerHTML=`<div class="topbar">${brand}<nav aria-label="主要導覽"><button class="navbtn active" data-act="home">${icon("shop")}當鋪大廳</button><button class="navbtn" data-act="gallery">${icon("gallery")}結局圖鑑</button><button class="navbtn" data-act="help">${icon("book")}遊戲指南</button></nav>${soundButton()}</div>`;
-    else{
-      const n=news[state.day-1],pct=Math.max(0,Math.min(100,state.gold/100));
-      header.innerHTML=`<div class="topbar playbar">${brand}<div class="hud"><b>${icon("sun")} 第 ${state.day}/7 天</b><span>${icon("coin")} 金幣 <b>${gold(state.gold)}</b></span><div class="goal">還債目標　10,000 金幣<div class="track"><i style="width:${pct}%"></i></div></div><button class="rumor" data-act="rumor">${icon("star")}${n[2]} +${n[3]}%</button></div><div class="tools">${soundButton()}<button class="tool" data-act="menu" aria-label="營業選單" title="營業選單">${icon("menu")}</button></div></div>`;
+  const phases = ["intro","morning","arrival","report","bargain","result","reveal","night","collection","ending"];
+  const between = (n, low, high) => Number.isInteger(n) && n >= low && n <= high;
+  function validSave(s) {
+    if (!s || s.version !== 2 || !phases.includes(s.phase) || !between(s.day,1,7) ||
+        !between(s.index,0,2) || !between(s.beat,0,1) || !Number.isSafeInteger(s.gold) ||
+        !Number.isSafeInteger(s.fees) || !Array.isArray(s.bought) || s.bought.length > 3 ||
+        !s.bought.every(b => b && between(b.index,0,2) && Number.isSafeInteger(b.price) && Number.isSafeInteger(b.sale))) return false;
+    if (s.phase === "ending") return Object.hasOwn(endings,s.ending);
+    if (["arrival","report","bargain","result","reveal"].includes(s.phase)) {
+      const t = s.trade;
+      return t && between(t.ask,1,5000) && between(t.round,0,3) && between(t.patience,0,100) && between(t.level,0,3);
     }
+    return true;
   }
-  function title(){
-    main.innerHTML=`<section class="hero"><div class="hero-inner frame"><div class="hero-copy"><div class="ribbon">${icon("star")}奇幻鑑寶經營譚</div><h1>星塵當鋪</h1><div class="title-rule" aria-hidden="true"><span>◇ ✦ ◇</span></div><p class="lead">七日之約，一間當鋪，萬般命運。</p><p class="description"><span>鑑識奇珍、周旋議價，</span><span>在星光熄滅前守住祖父的當鋪。</span></p><div class="actions">${memorySave?btn("continue","繼續營業","primary","book")+btn("start","重新開張","","key"):btn("start","開始營業","primary","key")+btn("gallery","結局圖鑑","","gallery")}</div><div class="record">${icon("trophy")}最高資產紀錄 <b>${gold(archive.best)}</b> 金幣</div></div><div class="showpiece"><div class="cardback" aria-hidden="true">${compass}</div><div class="portrait-card"><div class="portrait-inner">${portrait("keeper")}${corners}<div class="card-caption"><small>✧　當鋪助手　✧</small><strong>墨墨</strong></div></div></div></div></div></section>
-    <section class="exhibit"><div class="frame"><div class="section-heading">${icon("gem")}<h2>珍品陳列櫃</h2><span class="hairline"></span><button class="catalog-btn" data-act="catalog">藏品一覽 ${icon("chevron")}</button></div><div class="relic-grid">${keys.map((k,i)=>`<button class="relic" data-act="item-${k}" aria-label="鑑賞${items[k][0]}"><span class="relic-art"><img src="${items[k][2]}" alt=""><span class="index-no">${digit(i+1)}</span></span><span class="relic-info"><strong>${items[k][0]}</strong><small>${items[k][1]}</small></span></button>`).join("")}</div></div></section><footer class="footer"><span>七日經營</span><i></i><span>二十一場交易</span><i></i><span>四種命運</span></footer>`;
+  let saved = read(saveKey), state = null, storageOK = true;
+  if (!validSave(saved)) saved = null;
+  const history = read(archiveKey);
+  const archive = {
+    best: Number.isSafeInteger(history?.best) ? history.best : 0,
+    unlocked: Object.keys(endings).filter(id => Array.isArray(history?.unlocked) && history.unlocked.includes(id))
+  };
+  function save() {
+    saved = JSON.parse(JSON.stringify(state));
+    storageOK = write(saveKey,state);
   }
-  function shell(body,night=false){main.innerHTML=`<div class="playground ${night?"night":""}"><div class="frame play-content">${body}</div></div>`;}
-  function scene(who,kicker,title,text,actions){
-    return `<section class="scene glass enter"><div class="scene-portrait">${portrait(who)}<div class="person-name"><small>${characters[who].role}</small><h2>${characters[who].name}</h2></div></div><div class="scene-text"><div class="eyebrow">${icon("star")}${kicker}</div><h1>${title}</h1><p>${text}</p><div class="actions">${actions}</div></div></section>`;
+  function newRun() {
+    state = { version:2, day:1, index:0, beat:0, phase:"intro", gold:1500, fees:0, bought:[], hasWatch:false, trade:null };
   }
-  function newsBody(){
-    const n=news[state.day-1];return `<div class="market-rate">${icon("gem")} ${n[2]}藏品 <b>+${n[3]}%</b></div><p>${n[1]}</p>`;
+  function lotAt(index, returning = false) { return returning ? watchReturn : encounters[state.day - 1][index]; }
+  function lot() { return lotAt(state.index,state.trade.returning); }
+  function beginTrade() {
+    const returning = state.day === 6 && state.index === 1 && !state.hasWatch;
+    state.trade = { returning, ask:lotAt(state.index,returning).ask, round:0, level:0, patience:100, used:false, accepted:false };
+    state.phase = "arrival";
   }
-  function intro(){
-    const later=state.intro===1;
-    shell(scene(later?"guild":"keeper","第一天 · 開店序章",later?"七日之約":"櫃檯後的鑰匙",later?"「維多利亞，公會收債執事。這是你祖父的借據，一萬枚金幣。第七天打烊，我會再來。到時候，我帶走的會是金幣，或是這間店的鑰匙。」":"「終於等到妳啦！我是墨墨。祖父失去音訊前，把鑰匙和這副放大鏡交給了我。抽屜裡有一千五百枚金幣。噓，先聽門鈴——這個敲門聲可不像來送禮的。」",btn("intro-next",later?"接下借據":"望向店門","primary","arrow")));
+  function resale(l) {
+    const [tag,bonus] = news[state.day-1];
+    return l.item === "watch" ? 0 : Math.round(l.value * (tag === l.tag ? 1 + bonus / 100 : 1));
   }
-  function morning(){
-    shell(`<section class="morning glass enter"><div class="sun-crest">${compass}</div><div class="eyebrow">第${cn[state.day]}天 · 晨間市報</div><h1>${news[state.day-1][0]}</h1>${newsBody()}<div class="mini-advisor">${portrait("keeper")}<span><b>墨墨</b>　今晚的落槌價會跟著這張市報走。留些現金，下一位客人可不一定願意等！</span></div>${btn("open-shop","開門迎客","primary","key")}</section>`);
+  function appraise(level) {
+    const fee = [0,0,80,180][level];
+    if ((fee > 0 && state.gold < fee) || state.trade.level >= level) return;
+    state.gold -= fee;
+    state.fees += fee;
+    state.trade.level = level;
+    state.phase = "report";
+    PawnAudio.play(["","page","lens","arcane"][level]);
   }
-  function appraisalText(l,t){
-    if(t.level===0)return "先讓我瞧瞧？目測不花錢，錯過細節可就貴啦。";
-    if(t.level===3)return `【${l.grade}】${l.note} 鑑定市值 ${gold(l.value)} 金幣。`;
-    const factors=t.level===1?[.60,1.60]:[.90,1.12], range=factors.map(x=>gold(Math.max(10,Math.round(l.value*x/10)*10)));
-    return `${t.level===1?l.hint:l.hallmark} 估值約 ${range.join("～")} 金幣。`;
-  }
-  function trade(){
-    const l=current(),t=state.trade,c=characters[l.who], exhausted=t.round>=3,poor=state.gold<t.ask;
-    const priceAction=(level,label,cost,sym)=>btn("appraise-"+level,`${label}<small>${t.level>=level?"已查驗":cost>state.gold?"金幣不足":gold(cost)+" 金幣"}</small>`,"appraise-btn",sym,t.level>=level||cost>state.gold);
-    const expertReady=t.level===3 || (t.level===2 && l.flaw);
-    const mood=t.patience>70?"從容":t.patience>35?"遲疑":"不悅";
-    shell(`<div class="play-title"><h1>典當櫃檯</h1><span class="eyebrow">營業中</span><span class="tag">來客　${digit(state.index+1)} / 03</span></div>
-    <div class="trade-grid"><aside class="left-stack"><div class="customer glass enter"><div class="customer-art">${portrait(l.who)}<div class="person-name"><small>${c.role}</small><h2>${c.name}</h2></div></div><div class="patience"><div><span>耐心 · ${mood}</span><b>${t.patience}%</b></div><div class="track"><i style="width:${t.patience}%;background:${t.patience>70?"#96ad81":t.patience>35?"#d5ac63":"#c9766a"}"></i></div></div></div><div class="advisor glass"><div>${portrait("keeper")}<b>墨墨手記</b></div><p aria-live="polite">${appraisalText(l,t)}</p></div></aside>
-    <div class="desk glass"><div class="lot"><img class="lot-art" src="${items[l.item][2]}" alt="${l.name}"><div><div class="eyebrow">${l.tag} · 本次典物</div><h2>${l.name}</h2><p class="quote" aria-live="polite">「${t.reply}」</p><div class="ask">目前開價 <strong>${gold(t.ask)}</strong> 金幣</div></div></div>${l.item==="watch"?'<p class="watch-label">主線珍藏・留作線索　收購後不列入轉售。</p>':""}
-    <div class="desk-section"><h3>${icon("lens")} 典物鑑定</h3><div class="appraisals">${priceAction(1,"免費目測",0,"sun")}${priceAction(2,"精密放大鏡",80,"lens")}${priceAction(3,"魔導真偽鑑定",180,"star")}</div></div>
-    <div class="desk-section"><div class="between"><h3>${icon("coin")} 心理議價</h3><small>已議價 ${t.round} / 3 回合</small></div><div class="bargains">${btn("gentle","溫和砍價 <small>−15%</small>","","",exhausted)}${btn("hard","狠心殺價 <small>−30%</small>","","",exhausted)}${btn("special",(t.level>=3&&!l.flaw?"行家估價壓價":"亮出破綻壓價")+" <small>"+(t.used?"已使用":!expertReady?"須先鑑定":"限用一次")+"</small>","","",exhausted||!expertReady||t.used)}${btn("custom","自訂出價","","",exhausted||state.gold<1)}</div>
-    ${t.custom&&!exhausted?customOffer(t):""}</div><div class="deal-actions">${btn("buy",poor?"爽快成交 · 金幣不足":"爽快成交","primary","coin",poor)}${btn("decline","直接拒收","","close")}</div></div></div>`);
-  }
-  function customOffer(t){
-    const max=Math.min(t.ask,state.gold),val=Math.max(1,Math.min(t.offer,max));
-    return `<div class="custom-offer"><label for="bid">出價 <output id="offer-output">${gold(val)}</output> 金幣</label><input type="range" id="bid" min="1" max="${max}" value="${val}">${btn("propose","確認出價")}</div>`;
-  }
-  function appraise(level){
-    const t=state.trade,l=current(),fee=[0,0,80,180][level];
-    if(t.level>=level||state.gold<fee)return;
-    t.level=level;state.gold-=fee;state.fees+=fee;
-    if(level===3&&l.grade==="贗品")state.fakes++;
-    PawnAudio.play(level===3?"arcane":level===2?"lens":"page");save();render();
-  }
-  function bargain(action){
-    const t=state.trade,l=current();
-    const expertReady=t.level===3 || (t.level===2 && l.flaw);
-    if(t.round>=3 || (action==="special"&&(!expertReady||t.used)))return;
-    let offer,loss;
-    if(action==="propose"){const input=document.querySelector("#bid");if(!input)return;offer=Number(input.value);if(!Number.isInteger(offer)||offer<1||offer>state.gold||offer>t.ask)return;loss=offer>=t.ask*.85?14:offer>=t.ask*.7?29:42;}
-    else if(action==="special"){offer=Math.max(l.floor,Math.round(t.ask*(l.flaw ? 0.69 : 0.78)));loss=7;t.used=true;}
-    else {offer=Math.round(t.ask*(action==="gentle" ? 0.85 : 0.70));loss=action==="gentle"?16:34;}
-    const accepted=offer>=l.floor;
-    t.patience=Math.max(0,t.patience-loss-(accepted?0:12));t.round++;t.custom=false;
-    if(t.patience===0){finishTrade("angry");return;}
-    if(accepted)t.ask=offer;
-    else t.ask=Math.min(t.ask,Math.ceil(l.floor+(t.ask-l.floor)*.25));
-    t.reply=characters[l.who].replies[accepted?0:1]+" "+(accepted?"我現在要":"這次開價")+gold(t.ask)+" 枚。";
-    if(t.round===3)t.reply+="這是最後的價錢。";
-    t.offer=Math.round(t.ask*.8);PawnAudio.play(accepted?"coin":"page");save();render();
-  }
-  function finishTrade(outcome){
-    const l=current(),t=state.trade;
-    if(outcome==="bought"){
-      if(state.gold<t.ask)return;
-      state.gold-=t.ask;state.deals++;
-      state.bought.push({item:l.item,name:l.name,grade:l.grade,price:t.ask,sale:resale(l),base:l.value,bonus:l.item!=="watch"&&l.tag===news[state.day-1][2]?news[state.day-1][3]:0});
-      if(l.item==="watch")state.hasPocketwatch=true;
+  function appraisal() {
+    const l = lot(), level = state.trade.level;
+    if (l.item === "watch") return (level === 1 ? l.hint : l.detail) + "這只得留著，不能轉賣喔。";
+    if (level === 1) {
+      const range = [.6,1.6].map(f => (Math.round(l.value * f / 10) * 10).toLocaleString("zh-TW")).join("～");
+      return l.hint + "粗估 " + range + "G。";
     }
-    state.outcome=outcome;state.phase="result";
-    PawnAudio.play(outcome==="bought"?"deal":outcome==="angry"?"angry":"decline");PawnAudio.play("stamp");save();render();
+    if (level === 2) return l.detail + "大概值 " + money(Math.round(l.value / 50) * 50) + "。";
+    return l.detail + "市價 " + money(l.value) + "。";
   }
-  function result(){
-    const l=current(),bought=state.outcome==="bought",angry=state.outcome==="angry";
-    shell(`<section class="result glass enter"><img class="relic-medallion" src="${items[l.item][2]}" alt="${l.name}"><div class="seal ${bought?"red":""}">${bought?"成交":"拒收"}</div><div class="eyebrow">第${cn[state.day]}天 · 典當紀錄</div><h1>${l.name}</h1><p>${bought?"以 "+gold(state.trade.ask)+" 金幣收購。":angry?characters[l.who].replies[2]:characters[l.who].name+"收回典物，告別了櫃檯。"}</p><div class="actions">${btn("next-customer",bought&&l.item==="watch"?"檢視星辰懷錶":state.index===2?"打烊結算":"迎接下一位","primary","arrow")}</div></section>`);
+  function appraisalSlip() {
+    const l = lot(), level = state.trade.level;
+    if (l.item === "watch") return "";
+    const [tag,bonus] = news[state.day-1];
+    const rate = l.tag === tag ? 1 + bonus / 100 : 1;
+    const exact = level === 3;
+    const factors = level === 1 ? [.6,1.6] : [.9,1.12];
+    const estimate = exact ? money(resale(l)) : factors.map(f => Math.round(l.value*f*rate/10)*10).map(n=>n.toLocaleString("zh-TW")).join("～")+"G";
+    return `<div class="appraisal-slip">${icon("scale")}<div><small>${exact ? "今晚賣價" : "今晚預估賣價"}</small><strong>${estimate}</strong></div>${rate>1 ? `<span>含${tag}加成<br><b>+${bonus}%</b></span>` : ""}</div>`;
   }
-  function reveal(){
-    shell(`<section class="morning glass"><img class="relic-medallion" src="${items.watch[2]}" alt="星辰懷錶"><h1>逆行的第七星</h1><p>主線珍藏・留作線索</p>${btn("read-watch","檢視星辰懷錶","primary","lens")}</section>`);
-    if(!modal.open)showWatch();
+  function specialReady() { return state.trade.level >= 2 && lot().flaw && !state.trade.used; }
+  function offer(kind) {
+    const ask = state.trade.ask;
+    if (kind === "special") return Math.max(lot().floor, Math.round(ask * .69));
+    return Math.round(ask * (kind === "gentle" ? .85 : .70));
   }
-  function showWatch(){
-    openModal("逆行的第七星",`<img class="inspect-img" src="${items.watch[2]}" alt="星辰懷錶"><div class="eyebrow">主線珍藏・留作線索</div><p>墨墨挑開錶蓋。第七顆星倒轉時，祖父的字跡從黃銅背板浮現：「別追著指針走，循它投下的影子來找我。」</p><p>原來逆時咒會吞去持有者的行跡。祖父自願藏進鐘塔的夾層，把錶交給灰鴉帶回家。只要守住當鋪，櫃檯的星盤便能指引歸途。</p><div class="actions">${btn("keep-watch","收進珍藏匣","primary","key")}</div>`,"inspection");
+  function haggle(kind) {
+    const t = state.trade, floor = lot().floor, bid = offer(kind);
+    if (t.round >= 3 || (kind === "special" && !specialReady())) return;
+    if (kind === "special") t.used = true;
+    t.accepted = bid >= floor;
+    t.round++;
+    const loss = {gentle:16,hard:34,special:7}[kind];
+    t.patience = Math.max(0,t.patience - loss - (t.accepted ? 0 : 12));
+    if (t.patience === 0) return endTrade("angry");
+    t.ask = t.accepted ? bid : Math.min(t.ask,Math.ceil(floor + (t.ask - floor) / 4));
+    PawnAudio.play(t.accepted ? "coin" : "page");
   }
-  function next(){
-    if(state.phase==="result"&&state.outcome==="bought"&&current().item==="watch"){
-      state.phase="reveal";save();render();PawnAudio.play("arcane");return;
+  function endTrade(outcome) {
+    const t = state.trade;
+    if (outcome === "bought") {
+      if (state.gold < t.ask) return;
+      state.gold -= t.ask;
+      state.bought.push({ index:state.index, returning:t.returning, price:t.ask, sale:resale(lot()) });
+      if (lot().item === "watch") state.hasWatch = true;
     }
-    if(state.index<2){state.index++;beginTrade();}
+    t.outcome = outcome;
+    state.phase = "result";
+    PawnAudio.play({bought:"deal",angry:"angry",declined:"decline"}[outcome]);
+    PawnAudio.play("stamp");
+  }
+  function nextCustomer() {
+    if (state.index < 2) { state.index++; beginTrade(); }
     else {
-      state.gold+=state.bought.reduce((sum,b)=>sum+b.sale,0)-150;
-      state.phase="night";save();render();PawnAudio.play("coin");
+      state.gold += state.bought.reduce((sum,b) => sum + b.sale,0) - 150;
+      state.phase = "night";
+      PawnAudio.play("coin");
     }
   }
-  function night(){
-    const net=state.gold-state.opening;
-    shell(`<section class="ledger glass enter"><div class="eyebrow">${icon("moon")} 第${cn[state.day]}天 · 打烊時分</div><h1>夜間結算</h1><p class="muted">${news[state.day-1][0]}　·　${news[state.day-1][2]}藏品 +${news[state.day-1][3]}%</p><div class="ledger-items">${state.bought.length?state.bought.map(b=>`<div class="ledger-lot"><img src="${items[b.item][2]}" alt=""><div><span class="tag grade">${b.grade}</span><h3>${b.name}</h3><small>收購 ${gold(b.price)}　·　${b.item==="watch"?"主線珍藏・留作線索":"轉售 "+gold(b.sale)}${b.bonus?"（市價 "+gold(b.base)+" 加成 "+b.bonus+"%）":""}</small></div><b class="${b.sale>=b.price?"gain":"loss"}">${signed(b.sale-b.price)}</b></div>`).join(""):'<div class="mini-advisor">'+portrait("keeper")+'<span><b>墨墨</b>　今天的櫃子空空。拒絕一樁壞買賣也是本事，只是房租可不會跟著放假。</span></div>'}</div>
-    <div class="totals"><span>晨間金幣 <b>${gold(state.opening)}</b></span><span>鑑定支出 <b>−${gold(state.fees)}</b></span><span>每日店租 <b>−150</b></span><span>本日淨收支 <b class="${net>=0?"gain":"loss"}">${signed(net)}</b></span></div><div class="ledger-foot"><div><small>結餘金幣</small><h2>${gold(state.gold)}</h2></div>${btn("tomorrow",state.day===7?"迎接維多利亞":"迎接第"+cn[state.day+1]+"天","primary","arrow")}</div><small class="muted">${storageOK?"帳本已自動儲存":"瀏覽器無法儲存，請在本頁繼續營業"}</small></section>`,true);
+  function collect() {
+    const id = state.gold < 10000 ? "lost" : state.hasWatch ? "heir" : state.gold >= 18000 ? "rich" : "safe";
+    state.ending = id;
+    state.phase = "ending";
+    state.beat = 0;
+    archive.best = Math.max(archive.best,state.gold);
+    if (!archive.unlocked.includes(id)) archive.unlocked.push(id);
+    write(archiveKey,archive);
+    PawnAudio.play(id === "lost" ? "defeat" : "victory");
   }
-  function tomorrow(){
-    if(state.day===7)state.phase="collection";
-    else {state.day++;state.index=0;state.bought=[];state.opening=state.gold;state.fees=0;state.phase="morning";}
-    save();render();
+
+  function button(action,label,symbol = "arrow",extra = "",cls = "",disabled = false) {
+    return `<button type="button" class="choice ${cls}" data-act="${action}" ${disabled ? "disabled" : ""}>${icon(symbol)}<span>${label}</span><b>${extra || icon("chevron")}</b></button>`;
   }
-  function finish(){
-    const id=state.gold<10000?"lost":state.hasPocketwatch?"heir":state.gold>=18000?"rich":"safe";
-    state.phase="ending";state.ending=id;
-    archive.best=Math.max(archive.best,state.gold);if(!archive.unlocked.includes(id))archive.unlocked.push(id);
-    storageOK=write(recordKey,archive);clearSave();PawnAudio.play(id==="lost"?"defeat":"victory");render();
+  function tool(action,label,symbol) {
+    return `<button class="tool" data-act="${action}" aria-label="${label}" title="${label}">${icon(symbol)}</button>`;
   }
-  function ending(){
-    const e=endings[state.ending];
-    const stats=[["最終金幣",gold(state.gold)],["淨利",signed(state.gold-1500)],["成交件數",state.deals],["拆穿贗品數",state.fakes],["最高紀錄",gold(archive.best)]];
-    shell(`<div class="ending">${scene(e[2],"第七夜 · "+e[0],e[1],e[3],btn("new","再次開張","primary","key")+btn("title","返回大廳"))}<div class="stats glass">${stats.map(([k,v])=>`<div><small>${k}</small><b>${v}</b></div>`).join("")}</div>${storageOK?"":"<p>瀏覽器無法永久儲存本次紀錄。</p>"}</div>`,true);
+  function sound() {
+    return tool("sound",PawnAudio.muted ? "開啟聲音" : "靜音",PawnAudio.muted ? "mute" : "sound");
   }
-  function render(){
-    headerView();
-    if(!state){title();return;}
-    switch(state.phase){
-      case "intro":intro();break;
-      case "morning":morning();break;
-      case "trade":trade();break;
-      case "result":result();break;
-      case "reveal":reveal();break;
-      case "night":night();break;
-      case "collection":shell(scene("guild","第七夜 · 公會收帳","借據到期","「七天前，我在這裡留下一張借據。現在，讓我們翻到最後一頁。」維多利亞合上懷中的卷宗，等你把結餘推到燭光下。",btn("finish","結清總帳","primary","book")),true);break;
-      case "ending":ending();break;
+  function header() {
+    const night = game.classList.contains("night");
+    hud.innerHTML = !state
+      ? `<div class="title-place">${icon("shop")} 當鋪大廳</div><div class="tools">${sound()}${tool("guide","遊戲指南","book")}</div>`
+      : `<div class="day">${icon(night ? "moon" : "sun")} 第 ${state.day}/7 天</div><div class="cash">${icon("coin")}<strong>${money(state.gold)}</strong><small> / 10,000G</small></div><button class="market" data-act="market">${news[state.day-1][0]}+${news[state.day-1][1]}%</button><div class="tools">${sound()}${tool("menu","營業選單","menu")}</div>`;
+  }
+  let timer = 0, line = "";
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  function revealLine() {
+    clearInterval(timer);
+    timer = 0;
+    if ($("#line")) $("#line").textContent = line;
+    panel.classList.remove("typing");
+    const choices = panel.querySelector(".choices");
+    if (choices) choices.inert = false;
+  }
+  function typeLine(text) {
+    line = text;
+    const el = $("#line");
+    if (reduce.matches) { revealLine(); return; }
+    const letters = Array.from(text);
+    let i = 0;
+    panel.classList.add("typing");
+    panel.querySelector(".choices").inert = true;
+    timer = setInterval(() => {
+      el.textContent = letters.slice(0,++i).join("");
+      if (i >= letters.length) revealLine();
+    },24);
+  }
+  reduce.addEventListener("change",() => { if (reduce.matches && timer) revealLine(); });
+  function portrait(who) {
+    if (actor.dataset.who === who) return;
+    actor.dataset.who = who;
+    actor.src = characters[who].image;
+    actor.alt = characters[who].name;
+    if (!reduce.matches) actor.animate([{ opacity:.15, transform:"translateY(12px)" },{ opacity:1, transform:"translateY(0)" }],{duration:420,easing:"ease-out"});
+  }
+  function title() {
+    portrait("keeper");
+    $("#stage-ui").innerHTML = `<div class="signature"><small>當鋪助手</small><b>墨墨</b><i></i></div>`;
+    panel.innerHTML = `<div class="title-art">${compass}</div><div class="title-heading"><div class="wordmark"><i></i>STARLIGHT PAWNSHOP<i></i></div><h1>星塵當鋪</h1><p>7 天還清 <b>10,000</b> 金幣，不然店就沒了！</p></div><div class="title-actions">${saved ? button("continue","繼續營業","key","第 "+saved.day+" 天","gold") + button("start","開始營業","shop") : button("start","開始營業","key","","gold")}${button("gallery","結局圖鑑","gallery",archive.unlocked.length+" / 4")}</div><div class="best">${icon("trophy")}最高紀錄 <b>${money(archive.best)}</b></div>`;
+  }
+  function stageInfo() {
+    const t = state.trade, l = lot(), pct = t.patience;
+    return `<div class="patience">${icon("heart")}<span>耐心 <b>${pct}%</b></span><i><em style="width:${pct}%;background:${pct>65 ? "#accea1" : pct>30 ? "#e3b96b" : "#eb9391"}"></em></i></div><button class="relic" data-act="inspect" aria-label="放大查看${l.name}，開價 ${money(t.ask)}"><span class="relic-image"><img src="${items[l.item].image}" alt=""><i>${icon("lens")}</i></span><strong>${l.name}</strong><small>開價 ${money(t.ask)}</small></button>`;
+  }
+  function scene(who,context,text,buttons,body = "") {
+    portrait(who);
+    const c = characters[who];
+    panel.innerHTML = `<div class="speech" role="button" tabindex="0" aria-label="顯示整句"><div class="speaker"><strong>${c.name}</strong><span>${c.role}</span></div><span class="context">${context}</span><p id="line" aria-hidden="true"></p><span class="sr" role="status">${text}</span></div>${body}<div class="choices">${buttons}</div>`;
+    typeLine(text);
+  }
+  const forward = (act,label = "下一句") => button(act,label,"chat","","gold");
+  function settlement() {
+    const rows = state.bought.map(b => {
+      const l = lotAt(b.index,b.returning);
+      return `<tr><th>${l.name}</th><td>${money(b.price)}</td><td>${l.item==="watch" ? "留店" : money(b.sale)}</td><td class="${b.sale>=b.price ? "gain" : "loss"}">${signed(b.sale-b.price)}</td></tr>`;
+    }).join("");
+    return `<div class="receipt"><table><thead><tr><th>今日收購</th><td>買入</td><td>賣出</td><td>賺賠</td></tr></thead><tbody>${rows || '<tr><th colspan="4">今天沒收寶貝</th></tr>'}</tbody></table><div class="expenses">估價費 −${money(state.fees)} <span>店租 −150G</span></div><div class="balance">結餘金幣 <b>${money(state.gold)}</b></div></div>`;
+  }
+  function encounterScene() {
+    const t = state.trade, l = lot(), replies = characters[l.who].replies;
+    const feeButton = (level, label, fee, symbol) => button("appraise-"+level,label,symbol,money(fee),level===1?"fav":"",fee>0 && state.gold<fee);
+    const context = "來客 " + (state.index+1) + " / 3";
+    if (state.phase === "arrival") {
+      scene(l.who,context,l.speech+"開價 "+money(t.ask)+"。",
+        feeButton(1,"免費瞄一眼",0,"lens")+feeButton(2,"叫墨墨細查",80,"book")+feeButton(3,"魔導驗真偽",180,"star")+button("negotiate","不驗了，直接談價","chat","","quiet"));
+    } else if (state.phase === "report") {
+      scene("keeper","估價結果",appraisal(),forward("negotiate","開始談價")+
+        (t.level===1 ? feeButton(3,"再驗一次真偽",180,"star") : ""),appraisalSlip());
+    } else if (state.phase === "bargain") {
+      const text = t.round ? replies[t.accepted?0:1]+"就 "+money(t.ask)+"。" + (t.round===3 ? "最後的價錢了。" : "") : "這件我開 "+money(t.ask)+"。妳怎麼說？";
+      const poor = state.gold < t.ask;
+      let choices = button("buy",poor ? "金幣不足" : "成交！收下", "coin",money(t.ask),"gold",poor);
+      if (t.round < 3) {
+        const special = specialReady();
+        choices += button(special?"special":"gentle",special?"抓破綻壓價":"溫和砍價",special?"bolt":"scale","開 "+money(offer(special?"special":"gentle")));
+        choices += button("hard","狠狠殺價","fire","開 "+money(offer("hard")));
+      }
+      scene(l.who,"談價 "+t.round+" / 3",text,choices+button("decline","太貴了，不收","close","","quiet"));
+    } else {
+      const bought = t.outcome === "bought";
+      if (bought) $("#stage-ui").insertAdjacentHTML("beforeend",'<div class="seal">成交！</div>');
+      scene(l.who,context,replies[bought ? 3 : t.outcome === "angry" ? 2 : 4],forward("next-customer",bought && l.item === "watch" ? "打開懷錶" : state.index===2 ? "打烊算帳" : "下一位客人"));
     }
   }
-  function gallery(){
-    openModal("結局圖鑑",`<p class="muted">已解鎖 ${archive.unlocked.length} / 4 個結局</p><div class="gallery-grid">${Object.entries(endings).map(([id,e])=>{
-      const unlocked=archive.unlocked.includes(id);
-      return `<button class="ending-card ${unlocked?"unlocked":""}" data-act="ending-${id}" ${unlocked?"":"disabled"}>${portrait(e[2])}<span>${icon(unlocked?"star":"lock")} ${unlocked?e[0]:"尚未解鎖"}<strong>${e[1]}</strong></span></button>`;
-    }).join("")}</div>`);
-  }
-  function itemInfo(key){
-    const item=items[key],i=keys.indexOf(key);
-    openModal(item[0],`<img class="inspect-img" src="${item[2]}" alt="${item[0]}"><div class="eyebrow">藏品 ${digit(i+1)} / 07 · ${item[1]}</div><p>${item[3]}</p><div class="actions">${btn("item-"+keys[(i+6)%7],"上一件")}${btn("item-"+keys[(i+1)%7],"下一件","","arrow")}</div>`);
-  }
-  function handle(a){
-    if(a==="sound"){PawnAudio.toggle();headerView();header.querySelector(".sound").focus({preventScroll:true});return;}
-    if(a==="close"){modal.close();return;}
-    if(a==="home"){window.scrollTo({top:0,behavior:"smooth"});return;}
-    if(a==="menu"){openModal("營業選單",`<p>第${cn[state.day]}天　·　持有 ${gold(state.gold)} 金幣</p><div class="menu-actions">${btn("close","繼續營業","primary")}${btn("help","遊戲指南","","book")}${btn("gallery","結局圖鑑","","gallery")}${btn("start","重新開張")}${btn("title","返回大廳")}</div>`);return;}
-    if(a==="help"){openModal("遊戲指南",`<div class="guide"><h3>七天，守住一間當鋪</h3><p>以 1,500 金幣起步，每天接待三位客人。第七夜結帳前，備妥 10,000 金幣還清借據。</p><h3>先讀市報，再看典物</h3><p>免費目測可看估值範圍。放大鏡花費 80 金幣，揭示工藝與瑕疵，找到破綻即可據此壓價。魔導鑑定花費 180 金幣，查明品級、市值並解鎖專業壓價。可直接選用任何一種鑑定。</p><h3>留意耐心與現金</h3><p>每位客人最多議價三回合。過低的出價會換來反價，耐心耗盡便會離席。談妥後選擇「爽快成交」，也可隨時拒收。</p><h3>打烊算帳</h3><p>典物在夜間自動轉售，符合當日行情者享有加成。每天扣除店租 150 金幣。星辰懷錶留作線索，無法轉售。進度隨交易自動儲存。</p></div>`);return;}
-    if(a==="gallery"){gallery();return;}
-    if(a.startsWith("ending-")){const id=a.slice(7),e=endings[id];if(archive.unlocked.includes(id))openModal(e[1],`<div class="eyebrow">${e[0]}</div><p>${e[3]}</p><div class="actions">${btn("gallery","返回圖鑑")}</div>`);return;}
-    if(a==="catalog"){itemInfo(keys[0]);return;}
-    if(a.startsWith("item-")){itemInfo(a.slice(5));return;}
-    if(a==="rumor"){openModal(news[state.day-1][0],newsBody());return;}
-    if(a==="start"&&memorySave){askRestart();return;}
-    if(modal.open)modal.close();
-    if(a==="title"){state=null;render();}
-    else if(a==="new"||a==="start")newRun();
-    else if(a==="continue"&&memorySave){state=structuredCopy(memorySave);render();}
-    else if(a==="intro-next"&&state.phase==="intro"){if(state.intro===0)state.intro++;else state.phase="morning";save();render();}
-    else if(a==="open-shop"&&state.phase==="morning")beginTrade();
-    else if(state?.phase==="trade"){
-      if(a.startsWith("appraise-"))appraise(Number(a.slice(-1)));
-      else if(["gentle","hard","special","propose"].includes(a))bargain(a);
-      else if(a==="custom"){state.trade.custom=!state.trade.custom;save();render();}
-      else if(a==="buy"||a==="decline")finishTrade(a==="buy"?"bought":"declined");
+  function render() {
+    clearInterval(timer);
+    timer = 0;
+    panel.classList.remove("typing");
+    const phase = state?.phase || "title";
+    game.dataset.scene = phase;
+    game.classList.toggle("night",["night","collection","ending"].includes(phase));
+    header();
+    const encounter = ["arrival","report","bargain","result"].includes(phase);
+    $("#stage-ui").innerHTML = encounter ? stageInfo() : "";
+    if (!state) return title();
+    if (encounter) return encounterScene();
+    switch (phase) {
+      case "intro":
+        scene(state.beat ? "guild" : "keeper","開店第一天",state.beat ? "妳爺爺欠公會 10,000G。七天後我來收，少一枚，店就查封。" : "老闆，鑰匙給妳！爺爺失蹤前留了 1,500G。咦，這麼早就有客人？",forward("advance"));
+        break;
+      case "morning": scene("keeper","今日行情",news[state.day-1][2],forward("open-shop","開門迎客！")); break;
+      case "reveal":
+        scene(state.beat ? "keeper" : "shadow","星辰懷錶",state.beat ? "原來爺爺藏在鐘塔！得保住櫃檯的星盤，懷錶才能帶他回家。" : "第七顆星在倒轉。妳爺爺躲進鐘塔前，把這只錶交給了我。",forward("advance",state.beat ? "把懷錶收好" : "下一句"));
+        break;
+      case "night":
+        scene("keeper","打烊算帳",state.bought.length ? "打烊啦！今晚的賣價已經算進行情加成囉。" : "今天沒收寶貝，租金我先放進信封囉。",forward("tomorrow",state.day===7 ? "見維多利亞" : "進入第 "+(state.day+1)+" 天"),settlement());
+        break;
+      case "collection":
+        scene("guild","第七夜・收帳",state.gold>=10000 ? "七天到了。一萬枚，剛好。拿好借據，這間店歸妳了。" : "七天到了。錢沒湊齊。抽屜裡的私人物品，妳現在可以拿走。",forward("collect"));
+        break;
+      case "ending": {
+        const [type,name,who,lines] = endings[state.ending];
+        $("#stage-ui").innerHTML = `<div class="ending-name"><small>${type}</small><h1>〈${name}〉</h1></div>`;
+        scene(who,type,lines[state.beat],state.beat ? button("gallery","結局圖鑑","gallery","","gold")+button("title","回到大廳","shop") : forward("advance"));
+        break;
+      }
     }
-    else if(a==="next-customer"&&state.phase==="result")next();
-    else if(a==="keep-watch"&&state.phase==="reveal")next();
-    else if(a==="read-watch"&&state.phase==="reveal")showWatch();
-    else if(a==="tomorrow"&&state.phase==="night")tomorrow();
-    else if(a==="finish"&&state.phase==="collection")finish();
   }
-  document.addEventListener("click",event=>{
-    const button=event.target.closest("button[data-act]");
-    if(!button||button.disabled)return;
-    const action=button.dataset.act,oldPhase=state?.phase;
-    if(!["sound","buy","decline","finish","hard","gentle","special","propose"].includes(action)&&!action.startsWith("appraise-"))PawnAudio.play("page");
-    handle(action);
-    if(oldPhase!==state?.phase)window.scrollTo(0,0);
+
+  function openModal(title,html) {
+    modal.innerHTML = `<div class="modal-head"><h2 id="modal-title">${title}</h2>${tool("close","關閉","close")}</div>${html}`;
+    if (!modal.open) modal.showModal();
+    modal.querySelector("button").focus({preventScroll:true});
+  }
+  function gallery() {
+    openModal("結局圖鑑",`<p class="gallery-summary">已解鎖 ${archive.unlocked.length} / 4 <span>最高紀錄 ${money(archive.best)}</span></p>`+
+      Object.entries(endings).map(([id,[type,name,who]]) => {
+        const unlocked = archive.unlocked.includes(id);
+        return `<button class="ending-card" data-act="ending-${id}" ${unlocked ? "" : "disabled"}><img src="${characters[who].image}" alt=""><span><small>${type}</small><strong>${name}</strong></span>${icon(unlocked ? "chevron" : "lock")}</button>`;
+      }).join(""));
+  }
+  function utility(action) {
+    switch (action) {
+      case "sound": PawnAudio.toggle(); header(); hud.querySelector('[data-act="sound"]').focus({preventScroll:true}); break;
+      case "close": modal.close(); break;
+      case "market": openModal("今日行情",`<p>${news[state.day-1][2]}</p>`); break;
+      case "inspect": {
+        const l = lot(), item = items[l.item];
+        openModal(l.name,`<img class="inspect" src="${item.image}" alt="${l.name}"><div class="inspect-tag">${l.tag}古物 <b>開價 ${money(state.trade.ask)}</b></div><p>${item.detail}</p>`);
+        break;
+      }
+      case "guide":
+        openModal("遊戲指南",`<dl><dt>七天湊齊 10,000G</dt><dd>從 1,500G 起家，每天招呼三位客人。點畫面，對話就會一次顯示。</dd><dt>先看貨，再談價</dt><dd>免費瞄一眼能看大概。花 80G 細查能找瑕疵。花 180G 驗真偽能查到市價。</dd><dt>每人最多砍三次</dt><dd>找到破綻就能壓價一次。出太低，她會還價。耐心歸零，她就走囉。</dd><dt>打烊自動賣出</dt><dd>熱門古物賣得更貴，每晚扣 150G 店租。星辰懷錶要留店，不能轉賣。</dd></dl>`); break;
+      case "menu": openModal("營業選單",`<p>第 ${state.day} 天 ・ ${storageOK ? "進度已儲存" : "目前只能在本頁繼續遊玩"}</p>`+button("close","繼續遊玩","chat","","gold")+button("guide","遊戲指南","book")+button("gallery","結局圖鑑","gallery")+button("title","回到大廳","shop")); break;
+      case "gallery": gallery(); break;
+      default:
+        if (action.startsWith("ending-")) {
+          const [type,name,,lines] = endings[action.slice(7)];
+          openModal(name,`<small>${type}</small>`+lines.map(line=>`<p>${line}</p>`).join("")+button("gallery","回到圖鑑","gallery"));
+        } else return false;
+    }
+    return true;
+  }
+  function handle(action) {
+    if (utility(action)) return;
+    if (action==="start" && saved) {
+      openModal("重新開始營業？","<p>這會換掉目前的進度。結局圖鑑和最高紀錄會保留。</p>"+button("new","從第一天開始","key","","gold")+button("close","保留進度","book"));
+      return;
+    }
+    if (modal.open) modal.close();
+    switch (action) {
+      case "title": state = null; render(); return;
+      case "continue": state = JSON.parse(JSON.stringify(saved)); render(); return;
+      case "start": case "new": newRun(); break;
+      case "advance":
+        if (state.beat===0) state.beat++;
+        else if (state.phase==="intro") { state.phase="morning"; state.beat=0; }
+        else if (state.phase==="reveal") { state.beat=0; nextCustomer(); }
+        break;
+      case "open-shop": beginTrade(); break;
+      case "negotiate": state.phase="bargain"; break;
+      case "gentle": case "hard": case "special": haggle(action); break;
+      case "buy": case "decline": endTrade(action==="buy" ? "bought" : "declined"); break;
+      case "next-customer":
+        if (state.trade.outcome==="bought" && lot().item==="watch") {
+          state.phase="reveal"; state.beat=0; PawnAudio.play("arcane");
+        } else nextCustomer();
+        break;
+      case "tomorrow":
+        if (state.day===7) state.phase="collection";
+        else { state.day++; state.index=0; state.fees=0; state.bought=[]; state.phase="morning"; }
+        break;
+      case "collect": collect(); break;
+      default:
+        if (action.startsWith("appraise-")) appraise(Number(action.slice(-1)));
+        else return;
+    }
+    if (state.phase==="ending" && state.beat===1) {
+      saved = null;
+      try { localStorage.removeItem(saveKey); } catch {}
+    } else save();
+    render();
+  }
+  document.addEventListener("click",event => {
+    const btn = event.target.closest("[data-act]");
+    if (!btn) {
+      if (timer && event.target.closest("#stage,#panel") && !modal.open) revealLine();
+      return;
+    }
+    if (btn.disabled || btn.closest("[inert]")) return;
+    const a = btn.dataset.act;
+    if (!["sound","buy","decline","collect","hard","gentle","special"].includes(a) && !a.startsWith("appraise-")) PawnAudio.play("page");
+    handle(a);
   });
-  document.addEventListener("input",event=>{
-    if(event.target.id==="bid"){state.trade.offer=Number(event.target.value);document.querySelector("#offer-output").textContent=gold(state.trade.offer);}
+  document.addEventListener("keydown",event => {
+    if (event.target.closest(".speech") && ["Enter"," "].includes(event.key)) { event.preventDefault(); revealLine(); }
   });
-  modal.addEventListener("click",e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close();}});
-  const dust=document.querySelector("#dust");
-  for(let i=0;i<23;i++){const mote=document.createElement("i");mote.style.cssText=`left:${(i*43.7)%100}%;top:${6+(i*13.7)%87}%;animation-delay:-${i*.93}s`;dust.appendChild(mote);}
+  modal.addEventListener("click",event => { if (event.target===modal) {
+    const r = modal.getBoundingClientRect();
+    if (event.clientX<r.left || event.clientX>r.right || event.clientY<r.top || event.clientY>r.bottom) modal.close();
+  }});
   render();
 })();

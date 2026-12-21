@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  const { characters, items, news, stock, watch, endings, story } = PawnData;
+  const { characters, items, news, stock, endings, story, economy, labels } = PawnData;
   const paths={
     book:'<path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zM12 5v15"/>',
     gallery:'<rect x="6" y="5" width="13" height="16" rx="1.5"/><path d="m4 17-2-14 13-2m-2 8 3 4-3 4-3-4z"/>',
@@ -35,51 +35,44 @@
   const game = $("#game"), hud = $("#hud"), panel = $("#panel"), modal = $("#modal");
   const money = number => number.toLocaleString("zh-TW") + "G";
   const signed = number => (number >= 0 ? "+" : "−") + money(Math.abs(number));
-  const saveKey = "starlight.ledger.v4", archiveKey = "starlight.archive.v1";
+  const saveKey = "starlight.ledger.v5", archiveKey = "starlight.archive.v1";
   function read(key) {
     try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
   }
   function write(key, value) {
     try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
   }
-  const phases = ["intro","morning","arrival","report","bargain","result","reveal","night","collection","ending"];
+  const phases = ["intro","morning","arrival","report","bargain","result","reveal","night","midterm","collection","ending"];
   const between = (n, low, high) => Number.isInteger(n) && n >= low && n <= high;
-  const sellerIds = Object.keys(stock);
-  const DAYS = 5, DAILY = 2, RENT = 120, GOAL = 8000, RICH = 13500;
+  const rules = createPawnRules(PawnData);
+  const { DAYS, DAILY, sellers:sellerIds, clamp } = rules;
   const encounterPhases = ["arrival","report","bargain","result","reveal"];
-  const randomInt = (lo,hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
   function validSave(s) {
-    if (!s || s.version !== 4 || !phases.includes(s.phase) || !between(s.day,1,DAYS) ||
+    if (!s || s.version !== 5 || !phases.includes(s.phase) || !between(s.day,1,DAYS) ||
         !between(s.index,0,DAILY-1) || !between(s.beat,0,1) || !Number.isSafeInteger(s.gold) || s.gold < 0 ||
         !Number.isSafeInteger(s.fees) || !Number.isSafeInteger(s.arrears) || typeof s.hasWatch !== "boolean" ||
-        !Array.isArray(s.bought) || s.bought.length > DAILY ||
-        !s.bought.every(b => b && between(b.index,0,1) && Number.isSafeInteger(b.price) && Number.isSafeInteger(b.sale))) return false;
+        !between(s.detailedLeft,0,1) || !between(s.magicLeft,0,2) || typeof s.midtermPaid !== "boolean" ||
+        (s.day > 3) !== s.midtermPaid || (s.phase === "midterm" && s.day !== 3) ||
+        (s.phase === "collection" && s.day !== DAYS) || !Array.isArray(s.bought) || s.bought.length > DAILY ||
+        !s.bought.every(b => b && between(b.index,0,1) && Number.isSafeInteger(b.price) && (b.sale === undefined ? !["night","midterm","collection","ending"].includes(s.phase) : Number.isSafeInteger(b.sale)))) return false;
     if (!Array.isArray(s.schedule) || s.schedule.length !== DAYS * DAILY ||
         !s.schedule.every(e => e && sellerIds.includes(e.who) && between(e.pick,0,stock[e.who].length-1)) ||
         new Set(s.schedule.map(e => e.who)).size !== s.schedule.length ||
         s.schedule.findIndex(e => e.who === "shadow") < 6) return false;
-    if (s.phase === "ending") return Object.hasOwn(endings,s.ending);
+    if (s.phase === "ending") return Object.hasOwn(endings,s.ending) && Number.isSafeInteger(s.score);
     if (encounterPhases.includes(s.phase)) {
       const t = s.trade;
       const voice = characters[s.schedule[(s.day-1)*DAILY+s.index].who].haggle;
       return t && between(t.ask,1,5000) && between(t.floor,1,5000) && between(t.insultLine,1,t.floor-1) &&
         between(t.maxMood,85,125) && between(t.mood,0,t.maxMood) && between(t.level,0,3) &&
-        [t.companion,t.used,t.regressed].every(v => typeof v === "boolean") &&
+        [null,"傾向真品","疑似贗品"].includes(t.verdict) &&
+        [null,"offended","yielded"].includes(t.reaction) && [t.companion,t.used,t.detailed,t.regressed].every(v => typeof v === "boolean") &&
         (t.prevOffer === null || between(t.prevOffer,1,5000)) &&
-        (t.reply === null || (typeof t.reply === "string" && Object.hasOwn(voice,t.reply))) &&
+        (t.reply === null || (typeof t.reply === "string" && (t.reply === "locked" || Object.hasOwn(voice,t.reply)))) &&
         (!["result","reveal"].includes(s.phase) || ["bought","angry","declined"].includes(t.outcome));
     }
     return true;
   }
-  const temperaments = {
-    desperate: { floor:.59, red:.60, walk:.50, concede:.52, surprise:.32 },
-    shrewd:    { floor:.77, red:.66, walk:.70, concede:.29, surprise:.12 },
-    proud:     { floor:.83, red:.69, walk:.85, concede:.25, surprise:.10 },
-    fiery:     { floor:.69, red:.68, walk:.85, concede:.44, surprise:.24 },
-    enigmatic: { floor:.66, red:.64, walk:.70, concede:.38, surprise:.21 }
-  };
-  const uniform = (lo,hi) => lo + Math.random() * (hi-lo);
-  const clamp = (n,lo,hi) => Math.min(hi,Math.max(lo,n));
   let saved = read(saveKey), state = null, storageOK = true;
   if (!validSave(saved)) saved = null;
   const history = read(archiveKey);
@@ -92,163 +85,55 @@
     storageOK = write(saveKey,state);
   }
   function newRun() {
-    const deck = [...sellerIds];
-    for (let i = deck.length-1; i > 0; i--) {
-      const j = randomInt(0,i);
-      [deck[i],deck[j]] = [deck[j],deck[i]];
-    }
-    const late = randomInt(6,9), shadow = deck.indexOf("shadow");
-    [deck[late],deck[shadow]] = [deck[shadow],deck[late]];
-    const schedule = deck.slice(0,DAYS * DAILY).map(who => ({ who, pick:randomInt(0,stock[who].length-1) }));
-    state = { version:4, day:1, index:0, beat:0, phase:"intro", gold:1800, fees:0, arrears:0,
-      bought:[], hasWatch:false, trade:null, schedule };
+    state = rules.newRun();
     preloadRun();
   }
-  function entry(index = state.index) { return state.schedule[(state.day-1)*DAILY + index]; }
-  function lotAt(index, companion) {
-    const { who, pick } = entry(index);
-    return who === "shadow" && !companion ? watch : stock[who][pick];
-  }
-  function lot() { return lotAt(state.index,state.trade.companion); }
-  function personality() { return characters[entry().who].personality; }
-  function setLot(companion) {
-    const l = lotAt(state.index,companion), traits = temperaments[personality()];
-    // The watch buys back a family keepsake. Its zero resale value is intentional.
-    const valueCap = l.item === "watch" ? l.ask : l.value * uniform(.85,1.05);
-    const floor = Math.round(Math.min(l.ask-1,l.ask * traits.floor * uniform(.9,1.1),valueCap));
-    const maxMood = randomInt(85,125);
-    state.trade = { companion, ask:l.ask, floor, insultLine:Math.round(floor * clamp(traits.red + uniform(-.05,.05),.55,.72)),
-      maxMood, mood:maxMood, prevOffer:null, level:0, used:false, regressed:false, reply:null };
-  }
+  const entry = () => rules.entry(state);
+  const lotAt = (index,companion) => rules.lotAt(state,index,companion);
+  const lot = () => rules.lot(state);
+  const personality = () => characters[entry().who].personality;
   function beginTrade() {
-    setLot(false);
-    state.phase = "arrival";
+    rules.beginTrade(state);
     preloadUpcoming(1);
   }
-  function resale(l) {
-    const [tag,bonus] = news[state.day-1];
-    return l.item === "watch" ? 0 : Math.round(l.value * (tag === l.tag ? 1 + bonus / 100 : 1));
-  }
   function appraise(level) {
-    const fee = [0,0,80,180][level];
-    if ((fee > 0 && state.gold < fee) || state.trade.level >= level) return;
-    state.gold -= fee;
-    state.fees += fee;
-    state.trade.level = level;
-    state.phase = "report";
-    PawnAudio.play(["","page","lens","arcane"][level]);
+    if (rules.appraise(state,level)) PawnAudio.play(["","page","lens","arcane"][level]);
   }
   function appraisal() {
-    const l = lot(), level = state.trade.level;
-    if (level === 1) return l.hint;
-    return level === 3 ? l.grade + "。" + l.detail : l.detail;
+    const t = state.trade, l = lot();
+    if (t.level === 3) return "鑑定結果：" + t.verdict;
+    return t.level === 2 ? l.detail : l.hint;
   }
   function appraisalSlip() {
-    const l = lot(), level = state.trade.level;
-    if (l.item === "watch") return '<div class="appraisal-slip">'+icon("key")+'<small>留店保管</small><strong>不可轉賣</strong></div>';
+    const l = lot(), t = state.trade;
+    if (l.item === "watch") return '<div class="appraisal-slip">'+icon("key")+'留店保管・不可轉賣</div>';
     const [tag,bonus] = news[state.day-1];
-    const rate = l.tag === tag ? 1 + bonus / 100 : 1;
-    const exact = level === 3;
-    const factors = level === 1 ? [.6,1.6] : [.9,1.12];
-    const estimate = exact ? money(resale(l)) : factors.map(f => Math.round(l.value*f*rate/10)*10).map(n=>n.toLocaleString("zh-TW")).join("～")+"G";
-    return `<div class="appraisal-slip">${icon("scale")}<div><small>${exact ? "今晚賣價" : "今晚預估賣價"}</small><strong>${estimate}</strong></div>${rate>1 ? `<span>${tag}行情 <b>+${bonus}%</b></span>` : ""}</div>`;
-  }
-  function specialReady() { return state.trade.level >= 2 && lot().flaw && !state.trade.used; }
-  function haggle(amount, flaw) {
-    const t = state.trade;
-    if (state.phase !== "bargain" || !Number.isFinite(amount) || state.gold < 1 || (flaw && !specialReady())) return;
-    const bid = clamp(Math.round(amount),1,Math.min(t.ask,state.gold));
-    if (flaw) {
-      t.used = true;
-      t.floor = Math.round(t.floor * .92);
-      t.insultLine = Math.round(t.insultLine * .92);
-    }
-    const previous = t.prevOffer;
-    t.prevOffer = bid;
-    t.regressed = false;
-    if (bid === t.ask) {
-      t.reply = "accept";
-      return endTrade("bought");
-    }
-
-    const traits = temperaments[personality()];
-    const spend = loss => { t.mood = Math.max(0,t.mood - Math.ceil(loss * (flaw ? .5 : 1))); };
-    const leave = reply => {
-      t.mood = 0;
-      t.reply = reply;
-      endTrade("angry");
-    };
-    t.regressed = previous !== null && bid <= previous;
-    if (t.regressed) {
-      spend(randomInt(25,45));
-      if (!t.mood) return leave("walkout");
-    }
-
-    const insult = bid < t.insultLine, near = bid >= .86 * t.floor;
-    const above = bid >= t.floor;
-    if (insult && Math.random() < traits.walk) return leave("insult");
-    const distance = (bid - t.floor) / Math.max(1,t.ask - t.floor);
-    const chance = above ? clamp(.72 + .28 * distance + uniform(-.12,.12) + (flaw ? .15 : 0),.55,.98)
-      : near ? Math.min(.35,traits.surprise + (flaw ? .15 : 0)) : 0;
-    if (Math.random() < chance) {
-      t.reply = above ? "accept" : "surpriseAccept";
-      t.ask = bid;
-      return endTrade("bought");
-    }
-
-    spend(insult ? randomInt(35,60) : near ? randomInt(12,26) : randomInt(26,58));
-    if (!t.mood) return leave("walkout");
-    const remaining = t.mood / t.maxMood;
-    if (above) {
-      t.ask = Math.min(t.ask-1,bid + Math.round((t.ask-bid) * uniform(.04,.16)));
-      t.reply = "finalNear";
-    } else {
-      const gap = t.ask - Math.max(bid,t.floor * .95);
-      const rate = (insult ? .05 : traits.concede) * (1.15 - .3 * remaining) * (flaw ? 1.5 : 1);
-      const cut = Math.max(1,Math.round(gap * rate * uniform(.75,1.25)));
-      t.ask = Math.max(t.floor,t.ask-cut);
-      t.reply = insult ? "warning" : remaining > .65 ? "counterCalm" : remaining >= .35 ? "counterWavering" : "counterTense";
-    }
-    // Each remaining round costs at least six mood. Reserve a coin per possible
-    // round so a later counter can still drop without breaking the floor.
-    t.ask = Math.max(t.ask,t.floor + Math.ceil(t.mood/6));
-    PawnAudio.play("coin");
-  }
-  function sellerLine(c,t) {
-    const line = t.reply ? c.haggle[t.reply] : c.opening;
-    return ((t.regressed ? c.haggle.regress : "") + line)
-      .replaceAll("{ask}",bidMoney(t.ask)).replaceAll("{offer}",bidMoney(t.prevOffer ?? t.ask));
+    const progress = t.verdict ? "魔導鑑定完成" : t.detailed ? "細查完成" : t.level ? "外觀初看" : "尚未鑑定";
+    return `<div class="appraisal-slip">${icon("lens")}<strong>${progress}</strong>${l.tag===tag ? `<span>${tag}行情 <b>+${bonus}%</b></span>` : ""}</div>`;
   }
   const bidMoney = amount => amount.toLocaleString("zh-TW") + " G";
-  function endTrade(outcome) {
-    const t = state.trade;
-    if (outcome === "bought") {
-      if (state.gold < t.ask) return;
-      state.gold -= t.ask;
-      state.bought.push({ index:state.index, companion:t.companion, price:t.ask, sale:resale(lot()) });
-      if (lot().item === "watch") state.hasWatch = true;
-    }
-    t.outcome = outcome;
-    state.phase = "result";
-    PawnAudio.play({bought:"deal",angry:"angry",declined:"decline"}[outcome]);
-    PawnAudio.play("stamp");
+  function sellerLine(c,t) {
+    const line = t.reply === "locked" ? "我把價定在{ask}。再少一枚，我就收起來。" : t.reply ? c.haggle[t.reply] : c.opening;
+    const reaction = t.reaction ? c.haggle[t.reaction] : "";
+    const distanceCue = t.reply === "counterTense" ? (t.prevOffer >= t.floor*.92 ? "就差一點。" : "這還差得遠。") : "";
+    return (reaction + (t.regressed ? c.haggle.regress : "") + distanceCue + line)
+      .replaceAll("{ask}",bidMoney(t.ask)).replaceAll("{offer}",bidMoney(t.prevOffer ?? t.ask));
+  }
+  function dealSound() {
+    const outcome = state.trade.outcome;
+    PawnAudio.play(({bought:"deal",angry:"angry",declined:"decline"})[outcome] || "coin");
+    if (outcome) PawnAudio.play("stamp");
   }
   function nextCustomer() {
-    if (state.index < DAILY-1) { state.index++; beginTrade(); }
-    else {
-      const balance = state.gold + state.bought.reduce((sum,b) => sum + b.sale,0) - RENT - state.arrears;
-      state.gold = Math.max(0,balance);
-      state.arrears = Math.max(0,-balance);
-      state.phase = "night";
-      PawnAudio.play("coin");
-    }
+    rules.nextCustomer(state);
+    if (state.phase === "night") PawnAudio.play("coin");
+    else preloadUpcoming(1);
   }
   function collect() {
-    const id = state.gold < GOAL ? "lost" : state.hasWatch ? "heir" : state.gold >= RICH ? "rich" : "safe";
-    state.ending = id;
-    state.phase = "ending";
-    state.beat = 0;
-    archive.best = Math.max(archive.best,state.gold);
+    rules.collect(state);
+    if (state.phase !== "ending") { preloadUpcoming(0); PawnAudio.play("coin"); return; }
+    const id = state.ending;
+    archive.best = Math.max(archive.best,state.score);
     if (!archive.unlocked.includes(id)) archive.unlocked.push(id);
     write(archiveKey,archive);
     PawnAudio.play(id === "lost" ? "defeat" : "victory");
@@ -263,11 +148,18 @@
   function sound() {
     return tool("sound",PawnAudio.muted ? "開啟聲音" : "靜音",PawnAudio.muted ? "mute" : "sound");
   }
+  function debtStatus() {
+    if (state.phase === "ending") return state.ending === "lost" ? `第 ${state.day} 晚封店・短缺 ${money((state.day===3 ? economy.midterm : economy.goal)-state.score)}` : `兩期已清償・繳款後餘 ${money(state.gold)}`;
+    const gap = n => state.gold >= n ? "已備足" : "差 "+money(n-state.gold);
+    const mid = state.midtermPaid ? "已繳" : gap(economy.midterm);
+    const final = gap(economy.goal+(state.midtermPaid ? 0 : economy.midterm));
+    return `<span>第 3 晚實扣 ${money(economy.midterm)}・${mid}</span><span>第 5 晚尾款 ${money(economy.goal)}・${final}</span>`;
+  }
   function header() {
     const night = game.classList.contains("night");
     hud.innerHTML = !state
       ? `<div class="title-place">${icon("shop")} 當鋪大廳</div><div class="tools">${tool("admire","欣賞立繪","eye")}${sound()}${tool("guide","遊戲指南","book")}</div>`
-      : `<div class="day">${icon(night ? "moon" : "sun")} 第 ${state.day}/${DAYS} 天</div><div class="cash">${icon("coin")}<strong>${money(state.gold)}</strong><small> / 8,000G</small></div><button class="market" data-act="market">${news[state.day-1][0]}+${news[state.day-1][1]}%</button><div class="tools">${tool("admire","欣賞立繪","eye")}${sound()}${tool("menu","營業選單","menu")}</div>`;
+      : `<div class="day">${icon(night ? "moon" : "sun")} 第 ${state.day}/${DAYS} 天</div><div class="cash">${icon("coin")}<strong>${money(state.gold)}</strong></div><button class="market" data-act="market">${news[state.day-1][0]}+${news[state.day-1][1]}%</button><div class="tools">${tool("admire","欣賞立繪","eye")}${sound()}${tool("menu","營業選單","menu")}</div><div class="debt-strip">${debtStatus()}</div>`;
   }
   let timer = 0, line = "";
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
@@ -276,7 +168,7 @@
     timer = 0;
     const el = $("#line");
     if (el) {
-      if (state?.phase === "report") {
+      if (state?.phase === "report" && line.includes("。")) {
         const end = line.indexOf("。") + 1;
         const clue = document.createElement("mark");
         clue.textContent = line.slice(0,end);
@@ -347,15 +239,26 @@
       panelPending = false;
       panel.inert = game.classList.contains("admiring");
       panel.classList.remove("typing");
+      const phase = state?.phase;
+      game.classList.toggle("night",["night","midterm","collection","ending"].includes(phase));
+      header();
+      const overlay = $("#stage-ui");
+      overlay.inert = game.classList.contains("admiring");
+      overlay.innerHTML = encounterPhases.includes(phase) ? stageInfo() : "";
+      if (phase === "result" && state.trade.outcome === "bought") overlay.insertAdjacentHTML("beforeend",'<div class="seal">成交！</div>');
+      if (phase === "ending") {
+        const [type,name] = endings[state.ending];
+        overlay.innerHTML = `<div class="ending-name"><small>${type}</small><h1>〈${name}〉</h1></div>`;
+      }
       paint();
     };
     if (displayed === who) {
       commit();
       return;
     }
-    // Wait for the outgoing slot and decode concurrently under one deadline.
+    // Switch the portrait, relic, speaker and dialogue together after decode.
     const ready = Promise.all([preload(who),wait(Math.max(0,fadingUntil-performance.now()))]);
-    Promise.race([ready,wait(400)]).then(result => {
+    ready.then(result => {
       if (ticket !== revision) return;
       const next = result?.[0];
       if (front !== next) {
@@ -381,12 +284,12 @@
   }
   function title() {
     portrait("keeper",() => {
-      panel.innerHTML = `<div class="signature"><small>精靈助手</small><b>墨墨</b></div><div class="title-art">${compass}</div><div class="title-heading"><div class="wordmark"><i></i>STARLIGHT PAWNSHOP<i></i></div><h1>星塵當鋪</h1><p>五天，<b>8,000</b> 金幣。守住爺爺留下的店。</p></div><div class="title-actions">${saved ? button("continue","繼續營業","key","第 "+saved.day+"/5 天","gold") + button("start","開始營業","shop") : button("start","開始營業","key","","gold")}${button("gallery","結局圖鑑","gallery",archive.unlocked.length+" / 4")}</div><div class="best">${icon("trophy")}最高紀錄 <b>${money(archive.best)}</b></div>`;
+      panel.innerHTML = `<div class="signature"><small>精靈助手</small><b>墨墨</b></div><div class="title-art">${compass}</div><div class="title-heading"><div class="wordmark"><i></i>STARLIGHT PAWNSHOP<i></i></div><h1>星塵當鋪</h1><p>第三晚繳 <b>${money(economy.midterm)}</b>，第五晚再繳 <b>${money(economy.goal)}</b>。</p></div><div class="title-actions">${saved ? button("continue","繼續營業","key","第 "+saved.day+"/5 天","gold") + button("start","開始營業","shop") : button("start","開始營業","key","","gold")}${button("gallery","結局圖鑑","gallery",archive.unlocked.length+" / 4")}</div><div class="best">${icon("trophy")}最高紀錄 <b>${money(archive.best)}</b></div>`;
     });
   }
   function stageInfo() {
     const t = state.trade, l = lot();
-    return `<button class="relic" data-act="inspect" aria-label="放大查看${l.name}，開價 ${money(t.ask)}"><span class="relic-image"><img src="${items[l.item].image}" alt=""><span class="category">${l.tag}</span><i>${icon("lens")}</i></span><strong>${l.name}</strong><small>開價 <b>${money(t.ask)}</b></small>${shadowChoice() ? '<small class="companion">查看另一件藏品 ›</small>' : ""}</button>`;
+    return `<button class="relic" data-act="inspect" aria-label="放大查看${l.name}，開價 ${money(t.ask)}"><span class="relic-image"><img src="${items[l.item].image}" alt=""><span class="category">${l.tag}</span><i>${icon("lens")}</i></span><strong>${l.name}</strong><small>開價 <b>${money(t.ask)}</b></small>${l.item === "watch" ? "<small>留店保管・不可轉賣</small>" : ""}${shadowChoice() ? '<small class="companion">查看另一件藏品 ›</small>' : ""}</button>`;
   }
   function scene(who,context,text,buttons,body = "") {
     portrait(who,() => {
@@ -401,32 +304,34 @@
       const l = lotAt(b.index,b.companion);
       return `<tr><th>${l.name}</th><td>${money(b.price)}</td><td>${l.item==="watch" ? "留店" : money(b.sale)}</td><td class="${b.sale>=b.price ? "gain" : "loss"}">${signed(b.sale-b.price)}</td></tr>`;
     }).join("");
-    return `<div class="receipt"><table><thead><tr><th>今日收購</th><td>買入</td><td>賣出</td><td>賺賠</td></tr></thead><tbody>${rows || '<tr><th colspan="4">今天沒有收購</th></tr>'}</tbody></table><div class="totals"><span>鑑定 −${money(state.fees)}</span><span>店租 −${money(RENT)}</span>${state.arrears ? `<span>待補店租 ${money(state.arrears)}</span>` : ""}<strong>結餘 <b>${money(state.gold)}</b></strong></div></div>`;
+    return `<div class="receipt"><table><thead><tr><th>今日收購</th><td>買入</td><td>賣出</td><td>賺賠</td></tr></thead><tbody>${rows || '<tr><th colspan="4">今天沒有收購</th></tr>'}</tbody></table><div class="totals"><span>鑑定 −${money(state.fees)}</span><span>店租 −${money(economy.rents[state.day-1])}</span>${state.arrears ? `<span>待補店租 ${money(state.arrears)}</span>` : ""}<strong>結餘 <b>${money(state.gold)}</b></strong></div></div>`;
   }
   function shadowChoice() { return state.phase === "arrival" && entry().who === "shadow"; }
   function encounterScene() {
     const t = state.trade, l = lot(), who = entry().who, c = characters[who];
-    const feeButton = (level, label, fee, symbol) => button("appraise-"+level,label,symbol,money(fee),level===1?"fav":"",fee>0 && state.gold<fee);
-    const context = "來客 " + (state.index+1) + " / 2";
+    const feeButton = (level,label,symbol) => {
+      const quota = level === 2 ? (state.detailedLeft ? "今日 1/1" : "今日已用完") : level === 3 ? `全局 ${state.magicLeft}/2` : "";
+      const cost = money(rules.fee(state,level));
+      return button("appraise-"+level,label+(quota ? `<small>${quota}</small>` : ""),symbol,cost,level===1?"fav":"",!rules.canAppraise(state,level));
+    };
+    const detail = feeButton(2,"叫墨墨細查","book"), magic = feeButton(3,"魔導驗真偽","star");
+    const context = "來客 " + (state.index+1) + " / 2・" + labels[c.personality];
     if (state.phase === "arrival") {
       scene(who,context,l.speech,
-        feeButton(1,"免費瞄一眼",0,"lens")+feeButton(2,"叫墨墨細查",80,"book")+feeButton(3,"魔導驗真偽",180,"star")+button("negotiate","直接談價","chat","","quiet"));
+        feeButton(1,"免費瞄一眼","lens")+detail+magic+button("negotiate","直接談價","chat","","quiet"));
     } else if (state.phase === "report") {
-      scene("keeper",context,appraisal(),forward("negotiate","開始談價")+
-        (t.level===1 ? feeButton(2,"叫墨墨細查",80,"book") : "") + (t.level<3 ? feeButton(3,"魔導驗真偽",180,"star") : ""),appraisalSlip());
+      scene("keeper",context,appraisal(),feeButton(1,"免費瞄一眼","lens")+detail+magic+forward("negotiate","開始談價"),appraisalSlip());
     } else if (state.phase === "bargain") {
-      const max = Math.min(t.ask,state.gold);
-      const bid = clamp(Math.round(t.ask * .7),1,max);
-      const controls = max ? `<div class="bid-controls"><label for="bid-number">你的出價</label><div class="bid-field"><input id="bid-number" type="number" inputmode="numeric" autocomplete="off" min="1" max="${max}" value="${bid}"><span>G</span></div><input id="bid-range" type="range" aria-label="調整出價" min="1" max="${max}" value="${bid}"></div>` : '<p class="no-bid">身上沒有金幣，無法出價。</p>';
+      const max = Math.min(t.ask,state.gold), bid = max;
+      const controls = max ? `<div class="bid-controls"><label for="bid-number">你的出價</label><div class="bid-field"><input id="bid-number" type="text" inputmode="numeric" autocomplete="off" pattern="[0-9]*" data-max="${max}" value="${bid}"><span>G</span></div><input id="bid-range" type="range" aria-label="調整出價" min="1" max="${max}" value="${bid}"></div>` : '<p class="no-bid">身上沒有金幣，無法出價。</p>';
       const amount = `<em class="bid-amount">${bidMoney(bid)}</em>`;
       let choices = max ? button("offer","出價 "+amount,"coin","","gold") : "";
-      if (max && specialReady()) choices += button("flaw-offer","亮破綻壓價 "+amount,"bolt");
+      if (max && rules.specialReady(state)) choices += button("flaw-offer","指出疑點 "+amount,"bolt");
       choices += button("buy","照價成交 "+bidMoney(t.ask),"scale",state.gold < t.ask ? "金幣不足" : "","",state.gold < t.ask)
         + button("decline","拒收送客","close","","quiet");
-      scene(who,"對方開價 "+bidMoney(t.ask),sellerLine(c,t),choices,controls);
+      scene(who,labels[c.personality]+"・對方開價 "+bidMoney(t.ask),sellerLine(c,t),choices,controls);
     } else {
       const bought = t.outcome === "bought";
-      if (bought) $("#stage-ui").insertAdjacentHTML("beforeend",'<div class="seal">成交！</div>');
       scene(who,context,sellerLine(c,t),forward("next-customer",bought && l.item === "watch" ? "打開懷錶" : state.index===DAILY-1 ? "打烊算帳" : "下一位客人"));
     }
   }
@@ -437,10 +342,8 @@
     timer = 0;
     panel.classList.remove("deal-glow");
     const phase = state?.phase || "title";
-    game.classList.toggle("night",["night","collection","ending"].includes(phase));
-    header();
     const encounter = encounterPhases.includes(phase) && phase !== "reveal";
-    $("#stage-ui").innerHTML = encounter ? stageInfo() : "";
+    $("#stage-ui").inert = true;
     if (!state) return title();
     if (encounter) return encounterScene();
     switch (phase) {
@@ -449,18 +352,21 @@
         break;
       case "morning": scene("keeper","今日行情",news[state.day-1][2],forward("open-shop","開門迎客！")); break;
       case "reveal":
-        $("#stage-ui").innerHTML = stageInfo();
         scene(state.beat ? "keeper" : "shadow","星辰懷錶",story.reveal[state.beat],forward("advance",state.beat ? "把懷錶收好" : "下一句"));
         break;
       case "night":
-        scene("keeper","打烊算帳",story.night[state.bought.length ? 0 : 1],forward("tomorrow",state.day===DAYS ? "見維多利亞" : "進入第 "+(state.day+1)+" 天"),settlement());
+        scene("keeper","打烊算帳",story.night[state.bought.length ? 0 : 1],forward("tomorrow",[3,DAYS].includes(state.day) ? "見維多利亞" : "進入第 "+(state.day+1)+" 天"),settlement());
         break;
+      case "midterm": {
+        const solvent = state.gold >= economy.midterm;
+        scene("guild","第三夜・中期還款",solvent ? `第一期 ${money(economy.midterm)}。點清後還餘 ${money(state.gold-economy.midterm)}，明早照常開門。` : `第一期還差 ${money(economy.midterm-state.gold)}。依約，我今晚就得貼上封條。`,forward("collect",solvent ? "繳款並進入第四天" : "收下封條"));
+        break;
+      }
       case "collection":
-        scene("guild","第五夜・收帳",story.collection[state.gold>=GOAL ? 0 : 1],forward("collect"));
+        scene("guild","第五夜・收帳",story.collection[state.gold>=economy.goal ? 0 : 1],forward("collect"));
         break;
       case "ending": {
-        const [type,name,who,lines] = endings[state.ending];
-        $("#stage-ui").innerHTML = `<div class="ending-name"><small>${type}</small><h1>〈${name}〉</h1></div>`;
+        const [type,,who,lines] = endings[state.ending];
         scene(who,type,lines[state.beat],state.beat ? button("gallery","結局圖鑑","gallery","","gold")+button("title","回到大廳","shop") : forward("advance"));
         break;
       }
@@ -490,8 +396,9 @@
         const l = lot(), item = items[l.item];
         const level = state.trade.level;
         const clues = level ? [l.hint.split("。")[0]] : [];
-        if (level >= 2) clues.push(l.detail.split("。")[0],l.grade);
-        openModal(l.name,`<div class="exhibit"><img class="inspect" src="${item.image}" alt="${l.name}"><span class="category">${l.tag}</span></div><div class="inspect-tag"><span>來客開價</span><b>${money(state.trade.ask)}</b></div><p class="lore">${l.lore}</p><div class="findings"><strong>${icon("lens")} 鑑定線索</strong><p>${clues.length ? clues.join(" · ") : "尚未鑑定"}</p></div><small class="dismiss">輕點任一處收起</small>`);
+        if (state.trade.detailed) clues.push(l.detail);
+        if (state.trade.verdict) clues.push("魔導鑑定：" + state.trade.verdict);
+        openModal(l.name,`<div class="exhibit"><img class="inspect" src="${item.image}" alt="${l.name}"><span class="category">${l.tag}</span></div><div class="inspect-tag"><span>來客開價</span><b>${money(state.trade.ask)}</b></div><p class="lore">${l.lore}</p><div class="findings"><strong>${icon("lens")} 鑑定線索</strong><p>${clues.length ? clues.join(" · ") : "尚未鑑定"}</p></div>${appraisalSlip()}<small class="dismiss">輕點任一處收起</small>`);
         if (shadowChoice()) {
           const other = lotAt(state.index,!state.trade.companion);
           modal.insertAdjacentHTML("beforeend",button("swap-lot","改看" + other.name,"gem",money(other.ask)));
@@ -500,7 +407,7 @@
         break;
       }
       case "guide":
-        openModal("遊戲指南",`<dl><dt>五天湊齊 8,000G</dt><dd>從 1,800G 起家，每天兩單。第五晚打烊，維多利亞會來收帳。</dd><dt>先看貨，再談價</dt><dd>免費瞄一眼看大概，80G 細查看瑕疵，180G 驗真偽看準價。點古物卡可放大。灰鴉帶來兩件，只能選一件談。</dd><dt>聽口氣出價</dt><dd>輸入金額或拖曳滑桿出價。客人可能點頭，也可能還價。喊得太低、重複喊價或越喊越少，都可能把人氣走。細查出破綻可壓價一次。聽到收尾價，你還能再談，也可以照價成交。</dd><dt>打烊自動賣出</dt><dd>熱門古物有行情加成，每晚店租 120G。不足的店租會記帳。星辰懷錶留店，不能轉賣。點對話可顯示整句。</dd></dl>`); break;
+        openModal("遊戲指南",`<dl><dt>兩期借據</dt><dd>${money(economy.start)} 起家，每天兩位客人。第三晚扣 ${money(economy.midterm)}，第五晚再扣 ${money(economy.goal)}。任一期現金不足，當晚封店。上方尾款缺口已預留未付的第一期。</dd><dt>把鑑定留給哪一單？</dt><dd>免費瞄一眼只看外觀。墨墨每天細查一次，收開價 5%，最低 60G。魔導驗真偽全局限用 2 次，收開價 10%，且偶爾會受魔力干擾而看走眼（約 15%，懷錶除外）。費用四捨五入至 10G。點古物卡重讀已取得的線索。</dd><dt>聽口氣，選出價</dt><dd>輸入金額或拖滑桿。太低、重複或倒退都可能氣走客人。細查或魔導後，每單可指出疑點一次。心虛、急迫或精明的客人較會讓步；高傲、火爆或神祕的客人可能咬死價格或當場走人。</dd><dt>打烊與留店</dt><dd>打烊逐件賣出，熱門標籤加成後另有 ±10% 波動。五晚店租依序為 ${economy.rents.join("／")}G，欠租次晚補。灰鴉的兩件貨擇一談；星辰懷錶留店保管，不可轉賣、不可指出疑點。持錶繳清可開真結局；未持錶且尾款前達 ${money(economy.rich)} 可開富豪結局。</dd></dl>`); break;
       case "menu": openModal("營業選單",`<p>第 ${state.day} 天 ・ ${storageOK ? "進度已儲存" : "目前只能在本頁繼續遊玩"}</p>`+button("close","繼續遊玩","chat","","gold")+button("guide","遊戲指南","book")+button("gallery","結局圖鑑","gallery")+button("title","回到大廳","shop")); break;
       case "gallery": gallery(); break;
       default:
@@ -533,22 +440,22 @@
         else if (state.phase==="reveal") { state.beat=0; nextCustomer(); }
         break;
       case "open-shop": beginTrade(); break;
-      case "swap-lot": if (shadowChoice()) setLot(!state.trade.companion); break;
-      case "negotiate": state.phase="bargain"; break;
+      case "swap-lot": rules.swapLot(state); break;
+      case "negotiate": rules.negotiate(state); break;
       case "offer": case "flaw-offer":
-        haggle($("#bid-number").valueAsNumber,action === "flaw-offer"); break;
+        rules.haggle(state,Number($("#bid-number").value),action === "flaw-offer"); dealSound(); break;
       case "buy": case "decline":
-        state.trade.reply = action === "buy" ? "accept" : "decline";
-        state.trade.regressed = false;
-        endTrade(action==="buy" ? "bought" : "declined"); break;
+        if (action === "buy" && state.gold >= state.trade.ask) rules.haggle(state,state.trade.ask);
+        else if (action === "decline") rules.decline(state);
+        dealSound(); break;
       case "next-customer":
         if (state.trade.outcome==="bought" && lot().item==="watch") {
           state.phase="reveal"; state.beat=0; PawnAudio.play("arcane");
         } else nextCustomer();
         break;
       case "tomorrow":
-        if (state.day===DAYS) state.phase="collection";
-        else { state.day++; state.index=0; state.fees=0; state.bought=[]; state.phase="morning"; preloadUpcoming(0); }
+        rules.tomorrow(state);
+        if (state.phase === "morning") preloadUpcoming(0);
         break;
       case "collect": collect(); break;
       default:
@@ -570,18 +477,23 @@
     for (const el of [panel,hud,$("#stage-ui")]) el.inert = on;
     panel.inert = on || panelPending;
     restore.hidden = !on;
+    if (!on && panelPending) $("#stage-ui").inert = true;
     (on ? restore : hud.querySelector('[data-act="admire"]')).focus({preventScroll:true});
   }
   function syncBid(control,finish) {
     const field = $("#bid-number"), range = $("#bid-range");
-    const empty = !finish && !Number.isFinite(control.valueAsNumber);
-    const value = clamp(Math.round(control.valueAsNumber || 1),1,Number(field.max));
+    const numeric = /^\d+$/.test(control.value) ? Number(control.value) : 0;
+    const empty = !finish && !numeric;
+    const value = clamp(numeric || 1,1,Number(field.dataset.max));
     if (!empty) field.value = value;
     range.value = value;
     for (const label of panel.querySelectorAll(".bid-amount")) {
       label.textContent = empty ? "—" : bidMoney(value);
       label.closest("button").disabled = empty;
     }
+  }
+  for (const eventName of ["focusin","click"]) {
+    panel.addEventListener(eventName,event => { if (event.target.id === "bid-number") event.target.select(); });
   }
   panel.addEventListener("input",event => {
     if (event.target.matches(".bid-controls input")) syncBid(event.target,false);

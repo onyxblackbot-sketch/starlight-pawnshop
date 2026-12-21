@@ -271,7 +271,7 @@ dialog dl,dialog dd { margin: 0; }
 dialog dt { color: var(--gold); margin: 12px 0 3px; font-weight: 600; }
 dialog .choice + .choice { margin-top: 7px; }
 .showcase { padding: 16px 18px 13px; border-radius: 10px; }
-.exhibit { width: min(100%,290px); aspect-ratio: 1; margin: 0 auto; border: 1px solid #b79862; border-radius: 3px; box-shadow: 0 0 18px #b57e4c24; }
+.exhibit { width: min(100%,clamp(120px,calc(var(--app-h, 100dvh) - 455px),290px)); aspect-ratio: 1; margin: 0 auto; border: 1px solid #b79862; border-radius: 3px; box-shadow: 0 0 18px #b57e4c24; }
 .inspect-tag { margin-top: 10px; font-size: 12px; color: #d8bf9c; }
 .inspect-tag b { color: #ffdea4; font: 600 22px Georgia,serif; }
 .lore { color: #f2e6d2; }
@@ -330,3 +330,24 @@ dialog .choice + .choice { margin-top: 7px; }
 }
 #restore[hidden] { display: none; }
 .relic .companion { margin-top: 4px; color: var(--gold); }
+
+.debt-strip {
+  position: absolute; inset: 100% 0 auto; padding: 4px 8px;
+  display: flex; justify-content: space-evenly; flex-wrap: wrap; gap: 2px 6px;
+  background: #1e1819ed; color: #ebd4ad; border-bottom: 1px solid #806541;
+  font: 11px/1.45 var(--sans); font-variant-numeric: tabular-nums;
+}
+.debt-strip span { white-space: nowrap; }
+.choice[data-act^="appraise-"] small { display: block; color: #d4c09e; font: 11px/1.2 var(--sans); }
+.appraisal-slip strong { font: 600 14px/1.4 var(--sans); }
+.choices { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.choices .choice { min-width: 0; }
+[data-scene="bargain"] .bid-amount { white-space: nowrap; }
+@media (max-height: 700px) {
+  dialog {
+    width: min(370px,calc(100% - 20px)); max-height: calc(var(--app-h, 100dvh) - 18px);
+    padding: 12px 14px;
+  }
+  dialog dt { margin-top: 8px; }
+  dialog dd { line-height: 1.5; }
+}

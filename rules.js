@@ -1,0 +1,178 @@
+"use strict";
+// One rules instance per run. Passing a seeded random source replays the same deals in Node.
+function createPawnRules(data, random = Math.random) {
+  const { characters, stock, watch, news, economy } = data;
+  const DAYS = economy.rents.length, DAILY = 2;
+  const uniform = (lo, hi) => lo + random() * (hi - lo);
+  const integer = (lo, hi) => Math.floor(uniform(lo, hi + 1));
+  const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+  const sellers = Object.keys(stock);
+  const traits = {
+    desperate: { floor:.66, red:.79, walk:.75, concede:.52, surprise:.30 },
+    shrewd:    { floor:.86, red:.84, walk:.86, concede:.26, surprise:.09 },
+    proud:     { floor:.92, red:.89, walk:.94, concede:.20, surprise:.06 },
+    fiery:     { floor:.78, red:.91, walk:.94, concede:.36, surprise:.15 },
+    enigmatic: { floor:.82, red:.83, walk:.84, concede:.32, surprise:.13 }
+  };
+  function newRun() {
+    const deck = [...sellers];
+    for (let i = deck.length - 1; i > 0; i--) {
+      const j = integer(0,i);
+      [deck[i],deck[j]] = [deck[j],deck[i]];
+    }
+    const late = integer(6,9), shadow = deck.indexOf("shadow");
+    [deck[late],deck[shadow]] = [deck[shadow],deck[late]];
+    const schedule = deck.slice(0,DAYS * DAILY).map(who => ({ who, pick:integer(0,stock[who].length-1) }));
+    return { version:5, day:1, index:0, beat:0, phase:"intro", gold:economy.start, fees:0, arrears:0,
+      detailedLeft:1, magicLeft:2, midtermPaid:false, bought:[], hasWatch:false, trade:null, schedule };
+  }
+  const entry = (s,index=s.index) => s.schedule[(s.day-1)*DAILY+index];
+  function lotAt(s,index,companion) {
+    const { who,pick } = entry(s,index);
+    return who === "shadow" && !companion ? watch : stock[who][pick];
+  }
+  const lot = s => lotAt(s,s.index,s.trade.companion);
+  function beginTrade(s,companion=false) {
+    const l = lotAt(s,s.index,companion), type = traits[characters[entry(s).who].personality];
+    const floor = Math.round(l.ask * type.floor * uniform(.91,1.05));
+    const maxMood = integer(85,125);
+    s.trade = { companion, ask:l.ask, floor, insultLine:Math.round(floor * (type.red + uniform(-.03,.03))),
+      maxMood, mood:maxMood, prevOffer:null, level:0, verdict:null, detailed:false, used:false, reaction:null,
+      regressed:false, reply:null };
+    s.phase = "arrival";
+  }
+  function swapLot(s) {
+    if (s.phase === "arrival" && entry(s).who === "shadow") beginTrade(s,!s.trade.companion);
+  }
+  function negotiate(s) {
+    if (s.phase === "arrival" || s.phase === "report") s.phase = "bargain";
+  }
+  function fee(s,level) {
+    const ask = lot(s).ask;
+    if (level === 2) return Math.max(60,Math.round(ask*.05/10)*10);
+    return level === 3 ? Math.round(ask*.10/10)*10 : 0;
+  }
+  function canAppraise(s,level) {
+    return ["arrival","report"].includes(s.phase) && [1,2,3].includes(level) &&
+      s.gold >= fee(s,level) && (level !== 2 || (s.detailedLeft > 0 && !s.trade.detailed)) && (level !== 3 || (s.magicLeft > 0 && !s.trade.verdict));
+  }
+  function appraise(s,level) {
+    if (!canAppraise(s,level)) return false;
+    const t = s.trade, l = lot(s), cost = fee(s,level);
+    s.gold -= cost;
+    s.fees += cost;
+    if (level === 2) { s.detailedLeft--; t.detailed = true; }
+    if (level === 3) {
+      s.magicLeft--;
+      const genuine = l.grade !== "假貨", mistaken = l.item !== "watch" && random() < .15;
+      t.verdict = genuine !== mistaken ? "傾向真品" : "疑似贗品";
+    }
+    t.level = level;
+    s.phase = "report";
+    return true;
+  }
+  const specialReady = s => (s.trade.detailed || s.trade.verdict !== null) && lot(s).item !== "watch" && !s.trade.used;
+  function finish(s,outcome,reply) {
+    const t = s.trade;
+    if (outcome === "bought") {
+      s.gold -= t.ask;
+      s.bought.push({ index:s.index, companion:t.companion, price:t.ask });
+      if (lot(s).item === "watch") s.hasWatch = true;
+    }
+    t.reply = reply;
+    t.outcome = outcome;
+    s.phase = "result";
+  }
+  function decline(s) {
+    if (s.phase !== "bargain") return;
+    s.trade.regressed = false;
+    s.trade.reaction = null;
+    finish(s,"declined","decline");
+  }
+  function haggle(s,amount,doubt=false) {
+    const t = s.trade;
+    if (s.phase !== "bargain" || !Number.isFinite(amount) || amount < 1 || s.gold < 1 || (doubt && !specialReady(s))) return;
+    const bid = clamp(Math.round(amount),1,Math.min(t.ask,s.gold));
+    const persona = characters[entry(s).who].personality, type = traits[persona];
+    t.regressed = t.prevOffer !== null && bid <= t.prevOffer;
+    t.prevOffer = bid;
+    t.reaction = null;
+    if (doubt) {
+      t.used = true;
+      const l = lot(s), receptive = ["desperate","shrewd"].includes(persona) || l.grade === "假貨";
+      if (!receptive && random() < (l.flaw ? .38 : .78)) {
+        t.reaction = "offended";
+        if (random() < .50) return finish(s,"angry","walkout");
+        t.floor = t.ask;
+        t.mood = Math.max(1,t.mood - 68);
+        if (bid === t.ask) finish(s,"bought","accept");
+        else t.reply = "locked";
+        return;
+      }
+      t.reaction = "yielded";
+      t.floor = Math.round(t.floor*.82);
+      t.insultLine = Math.round(t.insultLine*.82);
+    }
+    if (bid === t.ask) return finish(s,"bought","accept");
+    const spend = n => { t.mood = Math.max(0,t.mood-Math.ceil(n*(doubt ? .5 : 1))); };
+    if (t.regressed) spend(integer(25,45));
+    if (t.mood === 0) return finish(s,"angry","walkout");
+    const insult = bid < t.insultLine, near = bid >= t.floor*.92, above = bid >= t.floor;
+    if (insult && random() < type.walk) return finish(s,"angry","insult");
+    const distance = (bid-t.floor)/Math.max(1,t.ask-t.floor);
+    const chance = above ? clamp(.70+.27*distance+uniform(-.1,.1)+(doubt ? .18 : 0),.55,.98)
+      : near && t.floor < t.ask ? type.surprise+(doubt ? .16 : 0) : 0;
+    if (random() < chance) {
+      t.ask = bid;
+      return finish(s,"bought",above ? "accept" : "surpriseAccept");
+    }
+    spend(insult ? integer(45,70) : near ? integer(14,29) : integer(30,55));
+    if (!t.mood) return finish(s,"angry","walkout");
+    if (t.floor === t.ask) { t.reply = "locked"; return; }
+    const rate = (insult ? .07 : type.concede) * (doubt ? 1.65 : 1);
+    const counter = above ? bid+Math.max(1,Math.round((t.ask-bid)*uniform(.04,.16))) :
+      t.ask-Math.max(1,Math.round((t.ask-t.floor)*rate*uniform(.8,1.2)));
+    t.ask = clamp(counter,t.floor,t.ask);
+    t.reply = t.mood <= 30 ? "counterTense" : insult ? "warning" : above ? "finalNear" : near ? "counterWavering" : "counterCalm";
+  }
+  function nextCustomer(s) {
+    if (!["result","reveal"].includes(s.phase)) return;
+    if (s.index < DAILY-1) { s.index++; beginTrade(s); return; }
+    const [tag,bonus] = news[s.day-1];
+    for (const b of s.bought) {
+      const l = lotAt(s,b.index,b.companion);
+      b.sale = l.item === "watch" ? 0 : Math.round(l.value*(tag===l.tag ? 1+bonus/100 : 1)*uniform(.90,1.10));
+      s.gold += b.sale;
+    }
+    const balance = s.gold - economy.rents[s.day-1] - s.arrears;
+    s.gold = Math.max(0,balance);
+    s.arrears = Math.max(0,-balance);
+    s.phase = "night";
+  }
+  function nextDay(s) {
+    s.day++;
+    Object.assign(s,{ index:0, fees:0, bought:[], trade:null, detailedLeft:1, phase:"morning" });
+  }
+  function tomorrow(s) {
+    if (s.phase !== "night") return;
+    if (s.day === 3) s.phase = "midterm";
+    else if (s.day === DAYS) s.phase = "collection";
+    else nextDay(s);
+  }
+  function collect(s) {
+    if (!["midterm","collection"].includes(s.phase)) return;
+    const mid = s.phase === "midterm", due = mid ? economy.midterm : economy.goal;
+    const balance = s.gold;
+    if (balance >= due) {
+      s.gold -= due;
+      if (mid) { s.midtermPaid = true; nextDay(s); return; }
+    }
+    s.score = balance;
+    s.ending = balance < due ? "lost" : s.hasWatch ? "heir" : balance >= economy.rich ? "rich" : "safe";
+    s.phase = "ending";
+    s.beat = 0;
+  }
+  return { DAYS, DAILY, sellers, clamp, newRun, entry, lotAt, lot, beginTrade, swapLot, negotiate, fee, canAppraise,
+    appraise, specialReady, haggle, decline, nextCustomer, tomorrow, collect };
+}
+if (typeof module !== "undefined") module.exports = createPawnRules;

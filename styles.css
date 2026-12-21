@@ -204,6 +204,35 @@ button:active:not(:disabled) { filter: brightness(1.15); }
 .best b { font: 500 13px Georgia,serif; color: #dbc6a6; }
 .best .icon { width: 14px; height: 14px; color: #c5a574; }
 .best::before,.best::after { content: ""; width: 29px; height: 1px; margin: 0 3px; background: #a0804d59; }
+[data-scene="bargain"] #panel {
+  height: auto; gap: 12px; padding: 13px 14px;
+}
+[data-scene="bargain"] #line { min-height: 3.2em; margin-top: 6px; }
+[data-scene="bargain"] .context { font-size: 12px; color: #f4d397; font-variant-numeric: tabular-nums; }
+.bid-controls {
+  display: flex; align-items: center; gap: 10px; margin-top: 9px; padding-top: 8px;
+  border-top: 1px solid #d4af6a45; color: #f1d8b1; font-size: 13px;
+}
+.bid-field {
+  display: flex; align-items: baseline; gap: 3px; padding: 0 8px;
+  border: 1px solid #bd995d; border-radius: 4px; background: #160f16a6;
+}
+#bid-number {
+  width: 5ch; height: 32px; padding: 0; border: 0; background: transparent;
+  color: #ffe5b4; text-align: right; font: 600 18px/1.2 Georgia,serif;
+  appearance: textfield; -moz-appearance: textfield;
+}
+#bid-number::-webkit-inner-spin-button, #bid-number::-webkit-outer-spin-button { -webkit-appearance: none; }
+#bid-range { flex: 1; min-width: 32px; height: 32px; margin: 0; accent-color: #e1bb78; cursor: pointer; }
+.bid-amount { font-style: normal; }
+.no-bid { margin: 7px 0 0; font-size: 13px; color: var(--gold); }
+[data-scene="bargain"] .choice { justify-content: center; gap: 5px; padding-inline: 4px; }
+[data-scene="bargain"] .choice > b { display: none; }
+[data-scene="bargain"] [data-act="buy"]:disabled { flex-direction: column; gap: 0; line-height: 1.2; }
+[data-scene="bargain"] [data-act="buy"]:disabled > .icon { display: none; }
+[data-scene="bargain"] [data-act="buy"]:disabled > b { display: block; font: 11px var(--sans); margin: 0; }
+[data-scene="bargain"] .choices:not(:has([data-act="flaw-offer"])) [data-act="offer"] { grid-column: 1 / -1; }
+
 .appraisal-slip { display: flex; align-items: center; gap: 9px; margin-top: 9px; padding: 8px 10px; border-block: 1px solid #aa885861; background: linear-gradient(100deg,#a883442b,transparent); }
 .appraisal-slip > .icon { width: 17px; height: 17px; color: #d8b779; }
 .appraisal-slip div { display: flex; align-items: baseline; gap: 6px; }
@@ -265,6 +294,11 @@ dialog .choice + .choice { margin-top: 7px; }
   #stage-ui { max-width: 960px; margin-inline: auto; }
 }
 @media (max-height: 700px) {
+  [data-scene="bargain"] #panel { gap: 6px; padding: 9px 11px; }
+  [data-scene="bargain"] .choices { gap: 5px; }
+  [data-scene="bargain"] .choice { height: 39px; min-height: 39px; }
+  [data-scene="bargain"] #line { font-size: 15px; line-height: 1.45; min-height: 2.9em; margin-top: 3px; }
+  [data-scene="bargain"] .bid-controls { margin-top: 5px; padding-top: 4px; }
   .title-actions { margin: 12px 0 9px; gap: 5px; }
   [data-scene="title"] #panel { padding-bottom: max(13px,env(safe-area-inset-bottom)); }
   .title-actions .choice { min-height: 44px; }

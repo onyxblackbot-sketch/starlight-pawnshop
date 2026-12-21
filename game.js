@@ -35,7 +35,7 @@
   const game = $("#game"), hud = $("#hud"), panel = $("#panel"), modal = $("#modal");
   const money = number => number.toLocaleString("zh-TW") + "G";
   const signed = number => (number >= 0 ? "+" : "−") + money(Math.abs(number));
-  const saveKey = "starlight.ledger.v3", archiveKey = "starlight.archive.v1";
+  const saveKey = "starlight.ledger.v4", archiveKey = "starlight.archive.v1";
   function read(key) {
     try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
   }
@@ -49,7 +49,7 @@
   const encounterPhases = ["arrival","report","bargain","result","reveal"];
   const randomInt = (lo,hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
   function validSave(s) {
-    if (!s || s.version !== 3 || !phases.includes(s.phase) || !between(s.day,1,DAYS) ||
+    if (!s || s.version !== 4 || !phases.includes(s.phase) || !between(s.day,1,DAYS) ||
         !between(s.index,0,DAILY-1) || !between(s.beat,0,1) || !Number.isSafeInteger(s.gold) || s.gold < 0 ||
         !Number.isSafeInteger(s.fees) || !Number.isSafeInteger(s.arrears) || typeof s.hasWatch !== "boolean" ||
         !Array.isArray(s.bought) || s.bought.length > DAILY ||
@@ -61,29 +61,25 @@
     if (s.phase === "ending") return Object.hasOwn(endings,s.ending);
     if (encounterPhases.includes(s.phase)) {
       const t = s.trade;
-      return t && between(t.ask,1,5000) && between(t.floor,1,5000) && between(t.maxMood,1,200) &&
-        between(t.mood,0,t.maxMood) && between(t.level,0,3) && Number.isInteger(t.round) &&
-        Object.keys(moves).every(k => between(t.rates?.[k],moves[k].cut[0],moves[k].cut[1]));
+      const voice = characters[s.schedule[(s.day-1)*DAILY+s.index].who].haggle;
+      return t && between(t.ask,1,5000) && between(t.floor,1,5000) && between(t.insultLine,1,t.floor-1) &&
+        between(t.maxMood,85,125) && between(t.mood,0,t.maxMood) && between(t.level,0,3) &&
+        [t.companion,t.used,t.regressed].every(v => typeof v === "boolean") &&
+        (t.prevOffer === null || between(t.prevOffer,1,5000)) &&
+        (t.reply === null || (typeof t.reply === "string" && Object.hasOwn(voice,t.reply))) &&
+        (!["result","reveal"].includes(s.phase) || ["bought","angry","declined"].includes(t.outcome));
     }
     return true;
   }
-  // A positive bias favours the upper end, while keeping the entire range possible.
   const temperaments = {
-    desperate: { mood:[68,110], floor:[40,60], loss:[0,.35,0], cut:[.65,.6,.4], quick:.12 },
-    shrewd:    { mood:[76,118], floor:[57,76], loss:[.15,.2,-.5], cut:[-.7,-.6,.8], quick:.10 },
-    proud:     { mood:[65,108], floor:[54,74], loss:[-.65,.7,.45], cut:[.45,-.3,-.1], quick:.10 },
-    fiery:     { mood:[40,128], floor:[43,72], loss:[0,.1,.15], cut:[0,.4,.1], quick:.15 },
-    enigmatic: { mood:[48,132], floor:[38,77], loss:[0,0,0], cut:[0,0,0], quick:.14 }
+    desperate: { floor:.59, red:.60, walk:.50, concede:.52, surprise:.32 },
+    shrewd:    { floor:.77, red:.66, walk:.70, concede:.29, surprise:.12 },
+    proud:     { floor:.83, red:.69, walk:.85, concede:.25, surprise:.10 },
+    fiery:     { floor:.69, red:.68, walk:.85, concede:.44, surprise:.24 },
+    enigmatic: { floor:.66, red:.64, walk:.70, concede:.38, surprise:.21 }
   };
-  const moves = {
-    gentle: { index:0, loss:[14,36], cut:[8,18] },
-    hard: { index:1, loss:[28,74], cut:[20,36] },
-    special: { index:2, loss:[5,22], cut:[24,42] }
-  };
-  function weighted([lo,hi],bias) {
-    const roll = Math.pow(Math.random(), 2 ** -bias);
-    return lo + Math.floor(roll * (hi - lo + 1));
-  }
+  const uniform = (lo,hi) => lo + Math.random() * (hi-lo);
+  const clamp = (n,lo,hi) => Math.min(hi,Math.max(lo,n));
   let saved = read(saveKey), state = null, storageOK = true;
   if (!validSave(saved)) saved = null;
   const history = read(archiveKey);
@@ -104,8 +100,9 @@
     const late = randomInt(6,9), shadow = deck.indexOf("shadow");
     [deck[late],deck[shadow]] = [deck[shadow],deck[late]];
     const schedule = deck.slice(0,DAYS * DAILY).map(who => ({ who, pick:randomInt(0,stock[who].length-1) }));
-    state = { version:3, day:1, index:0, beat:0, phase:"intro", gold:1800, fees:0, arrears:0,
+    state = { version:4, day:1, index:0, beat:0, phase:"intro", gold:1800, fees:0, arrears:0,
       bought:[], hasWatch:false, trade:null, schedule };
+    preloadRun();
   }
   function entry(index = state.index) { return state.schedule[(state.day-1)*DAILY + index]; }
   function lotAt(index, companion) {
@@ -114,24 +111,19 @@
   }
   function lot() { return lotAt(state.index,state.trade.companion); }
   function personality() { return characters[entry().who].personality; }
-  function rollOffers() {
-    const traits = temperaments[personality()];
-    return Object.fromEntries(Object.entries(moves).map(([kind,move]) =>
-      [kind,weighted(move.cut,traits.cut[move.index])]));
-  }
   function setLot(companion) {
-    const t = state.trade;
-    t.companion = companion;
-    t.ask = lot().ask;
-    t.floor = Math.round(t.ask * t.floorPercent / 100);
+    const l = lotAt(state.index,companion), traits = temperaments[personality()];
+    // The watch buys back a family keepsake. Its zero resale value is intentional.
+    const valueCap = l.item === "watch" ? l.ask : l.value * uniform(.85,1.05);
+    const floor = Math.round(Math.min(l.ask-1,l.ask * traits.floor * uniform(.9,1.1),valueCap));
+    const maxMood = randomInt(85,125);
+    state.trade = { companion, ask:l.ask, floor, insultLine:Math.round(floor * clamp(traits.red + uniform(-.05,.05),.55,.72)),
+      maxMood, mood:maxMood, prevOffer:null, level:0, used:false, regressed:false, reply:null };
   }
   function beginTrade() {
-    const traits = temperaments[personality()];
-    const maxMood = randomInt(...traits.mood);
-    state.trade = { maxMood, mood:maxMood, floorPercent:randomInt(...traits.floor), round:0, level:0,
-      used:false, firm:false, choosing:false, rates:rollOffers() };
     setLot(false);
     state.phase = "arrival";
+    preloadUpcoming(1);
   }
   function resale(l) {
     const [tag,bonus] = news[state.day-1];
@@ -162,43 +154,72 @@
     return `<div class="appraisal-slip">${icon("scale")}<div><small>${exact ? "今晚賣價" : "今晚預估賣價"}</small><strong>${estimate}</strong></div>${rate>1 ? `<span>${tag}行情 <b>+${bonus}%</b></span>` : ""}</div>`;
   }
   function specialReady() { return state.trade.level >= 2 && lot().flaw && !state.trade.used; }
-  function offer(kind) {
+  function haggle(amount, flaw) {
     const t = state.trade;
-    return Math.round(t.ask * (1 - t.rates[kind] / 100));
-  }
-  function tone(t) {
-    const ratio = t.mood / t.maxMood;
-    return ratio > .65 ? "calm" : ratio >= .35 ? "wavering" : ratio > 0 ? "tense" : "walkout";
-  }
-  function haggle(kind) {
-    const t = state.trade;
-    if (t.firm || (kind === "special" && !specialReady())) return;
-    const type = personality(), traits = temperaments[type], move = moves[kind];
-    const bid = offer(kind);
-    t.choosing = false;
-    t.round++;
-    if (kind === "special") t.used = true;
-    const loss = weighted(move.loss,traits.loss[move.index]);
-    t.mood = Math.max(0,t.mood - loss);
-    // A spontaneous yes explicitly waives the seller's usual floor.
-    if (kind === "hard" && state.gold >= bid && Math.random() < traits.quick) {
-      t.ask = bid;
-      t.firm = true;
-      t.surprise = true;
+    if (state.phase !== "bargain" || !Number.isFinite(amount) || state.gold < 1 || (flaw && !specialReady())) return;
+    const bid = clamp(Math.round(amount),1,Math.min(t.ask,state.gold));
+    if (flaw) {
+      t.used = true;
+      t.floor = Math.round(t.floor * .92);
+      t.insultLine = Math.round(t.insultLine * .92);
+    }
+    const previous = t.prevOffer;
+    t.prevOffer = bid;
+    t.regressed = false;
+    if (bid === t.ask) {
+      t.reply = "accept";
       return endTrade("bought");
     }
-    const offended = type === "proud" && kind !== "gentle" && Math.random() < (kind === "hard" ? .22 : .16);
-    const hurried = type === "desperate" && (kind === "hard" || t.round >= 3) && Math.random() < .16;
-    const impatient = type === "fiery" && kind === "hard" && Math.random() < .12;
-    if (!t.mood || offended || hurried || impatient) {
+
+    const traits = temperaments[personality()];
+    const spend = loss => { t.mood = Math.max(0,t.mood - Math.ceil(loss * (flaw ? .5 : 1))); };
+    const leave = reply => {
       t.mood = 0;
-      return endTrade("angry");
+      t.reply = reply;
+      endTrade("angry");
+    };
+    t.regressed = previous !== null && bid <= previous;
+    if (t.regressed) {
+      spend(randomInt(25,45));
+      if (!t.mood) return leave("walkout");
     }
-    t.ask = Math.max(t.floor,bid);
-    t.firm = t.ask === t.floor;
-    t.rates = rollOffers();
+
+    const insult = bid < t.insultLine, near = bid >= .86 * t.floor;
+    const above = bid >= t.floor;
+    if (insult && Math.random() < traits.walk) return leave("insult");
+    const distance = (bid - t.floor) / Math.max(1,t.ask - t.floor);
+    const chance = above ? clamp(.72 + .28 * distance + uniform(-.12,.12) + (flaw ? .15 : 0),.55,.98)
+      : near ? Math.min(.35,traits.surprise + (flaw ? .15 : 0)) : 0;
+    if (Math.random() < chance) {
+      t.reply = above ? "accept" : "surpriseAccept";
+      t.ask = bid;
+      return endTrade("bought");
+    }
+
+    spend(insult ? randomInt(35,60) : near ? randomInt(12,26) : randomInt(26,58));
+    if (!t.mood) return leave("walkout");
+    const remaining = t.mood / t.maxMood;
+    if (above) {
+      t.ask = Math.min(t.ask-1,bid + Math.round((t.ask-bid) * uniform(.04,.16)));
+      t.reply = "finalNear";
+    } else {
+      const gap = t.ask - Math.max(bid,t.floor * .95);
+      const rate = (insult ? .05 : traits.concede) * (1.15 - .3 * remaining) * (flaw ? 1.5 : 1);
+      const cut = Math.max(1,Math.round(gap * rate * uniform(.75,1.25)));
+      t.ask = Math.max(t.floor,t.ask-cut);
+      t.reply = insult ? "warning" : remaining > .65 ? "counterCalm" : remaining >= .35 ? "counterWavering" : "counterTense";
+    }
+    // Each remaining round costs at least six mood. Reserve a coin per possible
+    // round so a later counter can still drop without breaking the floor.
+    t.ask = Math.max(t.ask,t.floor + Math.ceil(t.mood/6));
     PawnAudio.play("coin");
   }
+  function sellerLine(c,t) {
+    const line = t.reply ? c.haggle[t.reply] : c.opening;
+    return ((t.regressed ? c.haggle.regress : "") + line)
+      .replaceAll("{ask}",bidMoney(t.ask)).replaceAll("{offer}",bidMoney(t.prevOffer ?? t.ask));
+  }
+  const bidMoney = amount => amount.toLocaleString("zh-TW") + " G";
   function endTrade(outcome) {
     const t = state.trade;
     if (outcome === "bought") {
@@ -281,61 +302,98 @@
     },24);
   }
   reduce.addEventListener("change",() => { if (reduce.matches && timer) revealLine(); });
-  const layers = [...document.querySelectorAll(".actor")];
-  const missing = new Set();
-  let front = layers[0], requested = "keeper", revision = 0, fadingUntil = 0;
+  const stage = $(".actor-stage");
+  const frontKeeper = $(".actor.visible");
+  let front = frontKeeper, displayed = null, revision = 0, panelPending = false, fadingUntil = 0;
+  const portraits = new Map();
   const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
-  async function portrait(who) {
-    if (requested === who) return;
-    requested = who;
-    const ticket = ++revision;
-    // Keep the outgoing layer intact until its last visible frame.
-    if (performance.now() < fadingUntil) await wait(fadingUntil - performance.now() + 20);
-    if (ticket !== revision) return;
-    const next = layers.find(img => img !== front);
-    const src = characters[who].image;
-    if (front.getAttribute("src") === src && front.classList.contains("visible")) return;
-    if (!missing.has(who)) {
-      next.src = src;
-      try {
-        if (next.decode) await next.decode();
-      } catch { /* Older WebKit may reject decode even when the image loads. */ }
-      if (ticket !== revision) return;
-      if (!next.complete) await new Promise(resolve => {
-        const done = () => {
-          next.removeEventListener("load",done);
-          next.removeEventListener("error",done);
-          resolve();
+
+  function preload(who) {
+    if (!portraits.has(who)) {
+      const img = who === "keeper" ? frontKeeper : new Image();
+      const ready = new Promise(resolve => {
+        const loaded = () => {
+          img.onload = img.onerror = null;
+          if (!img.naturalWidth) { resolve(null); return; }
+          // Some WebKit versions reject decode() even for a loaded, usable image.
+          if (img.decode) img.decode().catch(() => {}).then(() => resolve(img));
+          else resolve(img);
         };
-        next.addEventListener("load",done);
-        next.addEventListener("error",done);
+        img.onload = img.onerror = loaded;
+        if (!img.hasAttribute("src")) img.src = characters[who].image;
+        if (img.complete) loaded();
       });
+      portraits.set(who,ready);
+    }
+    return portraits.get(who);
+  }
+  function preloadUpcoming(offset) {
+    const first = (state.day-1)*DAILY + state.index + offset;
+    for (const e of state.schedule.slice(first,first+2)) preload(e.who);
+  }
+  async function preloadRun() {
+    const schedule = state.schedule;
+    const start = (state.day-1)*DAILY + state.index;
+    for (let i=0; i<schedule.length; i++) {
+      const e = schedule[(start+i) % schedule.length];
+      if (state?.schedule !== schedule) return;
+      await Promise.race([preload(e.who), wait(400)]);
+    }
+  }
+  function portrait(who,paint) {
+    const ticket = revision;
+    const commit = () => {
+      game.dataset.scene = state?.phase || "title";
+      panelPending = false;
+      panel.inert = game.classList.contains("admiring");
+      panel.classList.remove("typing");
+      paint();
+    };
+    if (displayed === who) {
+      commit();
+      return;
+    }
+    // Wait for the outgoing slot and decode concurrently under one deadline.
+    const ready = Promise.all([preload(who),wait(Math.max(0,fadingUntil-performance.now()))]);
+    Promise.race([ready,wait(400)]).then(result => {
       if (ticket !== revision) return;
-      if (!next.naturalWidth) missing.add(who);
-    }
-    front.classList.remove("visible");
-    front.setAttribute("aria-hidden","true");
-    if (!missing.has(who)) {
-      next.alt = characters[who].name;
-      next.removeAttribute("aria-hidden");
-      next.classList.add("visible");
-      front = next;
-    }
-    fadingUntil = performance.now() + (reduce.matches ? 0 : 300);
+      const next = result?.[0];
+      if (front !== next) {
+        fadingUntil = performance.now() + (reduce.matches ? 0 : 300);
+        front.classList.remove("visible");
+        front.setAttribute("aria-hidden","true");
+      }
+      if (next) {
+        if (!stage.contains(next)) {
+          next.className = "actor";
+          [...stage.children].find(img => img !== front).replaceWith(next);
+          // Establish opacity zero before starting the incoming transition.
+          next.getBoundingClientRect();
+        }
+        next.alt = characters[who].name;
+        next.removeAttribute("aria-hidden");
+        next.classList.add("visible");
+        front = next;
+      }
+      displayed = who;
+      commit();
+    });
   }
   function title() {
-    portrait("keeper");
-    panel.innerHTML = `<div class="signature"><small>精靈助手</small><b>墨墨</b></div><div class="title-art">${compass}</div><div class="title-heading"><div class="wordmark"><i></i>STARLIGHT PAWNSHOP<i></i></div><h1>星塵當鋪</h1><p>五天，<b>8,000</b> 金幣。守住爺爺留下的店。</p></div><div class="title-actions">${saved ? button("continue","繼續營業","key","第 "+saved.day+"/5 天","gold") + button("start","開始營業","shop") : button("start","開始營業","key","","gold")}${button("gallery","結局圖鑑","gallery",archive.unlocked.length+" / 4")}</div><div class="best">${icon("trophy")}最高紀錄 <b>${money(archive.best)}</b></div>`;
+    portrait("keeper",() => {
+      panel.innerHTML = `<div class="signature"><small>精靈助手</small><b>墨墨</b></div><div class="title-art">${compass}</div><div class="title-heading"><div class="wordmark"><i></i>STARLIGHT PAWNSHOP<i></i></div><h1>星塵當鋪</h1><p>五天，<b>8,000</b> 金幣。守住爺爺留下的店。</p></div><div class="title-actions">${saved ? button("continue","繼續營業","key","第 "+saved.day+"/5 天","gold") + button("start","開始營業","shop") : button("start","開始營業","key","","gold")}${button("gallery","結局圖鑑","gallery",archive.unlocked.length+" / 4")}</div><div class="best">${icon("trophy")}最高紀錄 <b>${money(archive.best)}</b></div>`;
+    });
   }
   function stageInfo() {
     const t = state.trade, l = lot();
     return `<button class="relic" data-act="inspect" aria-label="放大查看${l.name}，開價 ${money(t.ask)}"><span class="relic-image"><img src="${items[l.item].image}" alt=""><span class="category">${l.tag}</span><i>${icon("lens")}</i></span><strong>${l.name}</strong><small>開價 <b>${money(t.ask)}</b></small>${shadowChoice() ? '<small class="companion">查看另一件藏品 ›</small>' : ""}</button>`;
   }
   function scene(who,context,text,buttons,body = "") {
-    portrait(who);
-    const c = characters[who];
-    panel.innerHTML = `<div class="dialogue-body"><div class="speech" role="button" tabindex="0" aria-label="顯示整句"><div class="speaker"><strong>${c.name}</strong><span>${c.role}</span></div><span class="context">${context}</span><p id="line" aria-hidden="true"></p><span class="sr" role="status">${text}</span></div>${body}</div><div class="choices">${buttons}</div>`;
-    typeLine(text);
+    portrait(who,() => {
+      const c = characters[who];
+      panel.innerHTML = `<div class="dialogue-body"><div class="speech" role="button" tabindex="0" aria-label="顯示整句"><div class="speaker"><strong>${c.name}</strong><span>${c.role}</span></div><span class="context">${context}</span><p id="line" aria-hidden="true"></p><span class="sr" role="status">${text}</span></div>${body}</div><div class="choices">${buttons}</div>`;
+      typeLine(text);
+    });
   }
   const forward = (act,label = "下一句") => button(act,label,"chat","","gold");
   function settlement() {
@@ -347,7 +405,7 @@
   }
   function shadowChoice() { return state.phase === "arrival" && entry().who === "shadow"; }
   function encounterScene() {
-    const t = state.trade, l = lot(), who = entry().who, c = characters[who], replies = c.replies;
+    const t = state.trade, l = lot(), who = entry().who, c = characters[who];
     const feeButton = (level, label, fee, symbol) => button("appraise-"+level,label,symbol,money(fee),level===1?"fav":"",fee>0 && state.gold<fee);
     const context = "來客 " + (state.index+1) + " / 2";
     if (state.phase === "arrival") {
@@ -357,31 +415,28 @@
       scene("keeper",context,appraisal(),forward("negotiate","開始談價")+
         (t.level===1 ? feeButton(2,"叫墨墨細查",80,"book") : "") + (t.level<3 ? feeButton(3,"魔導驗真偽",180,"star") : ""),appraisalSlip());
     } else if (state.phase === "bargain") {
-      const poor = state.gold < t.ask;
-      const text = t.round ? replies[tone(t)] : c.opening;
-      const bid = (kind,label,symbol) => button(kind,label,symbol,money(offer(kind)));
-      let choices;
-      if (t.choosing) {
-        choices = bid("hard","狠砍一刀","fire") + bid("special","亮出破綻","bolt") + button("back-bargain","回到談價","chat");
-      } else {
-        choices = button("buy",poor ? "金幣不足" : "收下","coin",money(t.ask),"gold",poor);
-        if (!t.firm) choices += bid("gentle","溫和試探","scale") + (specialReady()
-          ? button("choose-bid","狠砍／亮破綻","bolt") : bid("hard","狠砍一刀","fire"));
-        choices += button("decline","婉拒收購","close","","quiet");
-      }
-      scene(who,context + (t.firm ? " ・ 最後價" : ""),text,choices);
+      const max = Math.min(t.ask,state.gold);
+      const bid = clamp(Math.round(t.ask * .7),1,max);
+      const controls = max ? `<div class="bid-controls"><label for="bid-number">你的出價</label><div class="bid-field"><input id="bid-number" type="number" inputmode="numeric" autocomplete="off" min="1" max="${max}" value="${bid}"><span>G</span></div><input id="bid-range" type="range" aria-label="調整出價" min="1" max="${max}" value="${bid}"></div>` : '<p class="no-bid">身上沒有金幣，無法出價。</p>';
+      const amount = `<em class="bid-amount">${bidMoney(bid)}</em>`;
+      let choices = max ? button("offer","出價 "+amount,"coin","","gold") : "";
+      if (max && specialReady()) choices += button("flaw-offer","亮破綻壓價 "+amount,"bolt");
+      choices += button("buy","照價成交 "+bidMoney(t.ask),"scale",state.gold < t.ask ? "金幣不足" : "","",state.gold < t.ask)
+        + button("decline","拒收送客","close","","quiet");
+      scene(who,"對方開價 "+bidMoney(t.ask),sellerLine(c,t),choices,controls);
     } else {
       const bought = t.outcome === "bought";
       if (bought) $("#stage-ui").insertAdjacentHTML("beforeend",'<div class="seal">成交！</div>');
-      scene(who,context,replies[bought ? (t.surprise ? "surprise" : "sale") : t.outcome === "angry" ? "walkout" : "decline"],forward("next-customer",bought && l.item === "watch" ? "打開懷錶" : state.index===DAILY-1 ? "打烊算帳" : "下一位客人"));
+      scene(who,context,sellerLine(c,t),forward("next-customer",bought && l.item === "watch" ? "打開懷錶" : state.index===DAILY-1 ? "打烊算帳" : "下一位客人"));
     }
   }
   function render() {
+    revision++;
+    panelPending = panel.inert = true;
     clearInterval(timer);
     timer = 0;
-    panel.classList.remove("typing","deal-glow");
+    panel.classList.remove("deal-glow");
     const phase = state?.phase || "title";
-    game.dataset.scene = phase;
     game.classList.toggle("night",["night","collection","ending"].includes(phase));
     header();
     const encounter = encounterPhases.includes(phase) && phase !== "reveal";
@@ -445,7 +500,7 @@
         break;
       }
       case "guide":
-        openModal("遊戲指南",`<dl><dt>五天湊齊 8,000G</dt><dd>從 1,800G 起家，每天兩單。第五晚打烊，維多利亞會來收帳。</dd><dt>先看貨，再談價</dt><dd>免費瞄一眼看大概，80G 細查看瑕疵，180G 驗真偽看準價。點古物卡可放大。灰鴉帶來兩件，只能選一件談。</dd><dt>聽口氣出價</dt><dd>溫和試探比較穩。狠砍有機會照你的出價直接成交，也可能把人氣走。細查發現破綻，可亮出一次。遇上最後價，就決定收不收吧。</dd><dt>打烊自動賣出</dt><dd>熱門古物有行情加成，每晚店租 120G。不足的店租會記帳。星辰懷錶留店，不能轉賣。點對話可顯示整句。</dd></dl>`); break;
+        openModal("遊戲指南",`<dl><dt>五天湊齊 8,000G</dt><dd>從 1,800G 起家，每天兩單。第五晚打烊，維多利亞會來收帳。</dd><dt>先看貨，再談價</dt><dd>免費瞄一眼看大概，80G 細查看瑕疵，180G 驗真偽看準價。點古物卡可放大。灰鴉帶來兩件，只能選一件談。</dd><dt>聽口氣出價</dt><dd>輸入金額或拖曳滑桿出價。客人可能點頭，也可能還價。喊得太低、重複喊價或越喊越少，都可能把人氣走。細查出破綻可壓價一次。聽到收尾價，你還能再談，也可以照價成交。</dd><dt>打烊自動賣出</dt><dd>熱門古物有行情加成，每晚店租 120G。不足的店租會記帳。星辰懷錶留店，不能轉賣。點對話可顯示整句。</dd></dl>`); break;
       case "menu": openModal("營業選單",`<p>第 ${state.day} 天 ・ ${storageOK ? "進度已儲存" : "目前只能在本頁繼續遊玩"}</p>`+button("close","繼續遊玩","chat","","gold")+button("guide","遊戲指南","book")+button("gallery","結局圖鑑","gallery")+button("title","回到大廳","shop")); break;
       case "gallery": gallery(); break;
       default:
@@ -465,7 +520,12 @@
     if (modal.open) modal.close();
     switch (action) {
       case "title": state = null; render(); return;
-      case "continue": state = JSON.parse(JSON.stringify(saved)); render(); return;
+      case "continue":
+        state = JSON.parse(JSON.stringify(saved));
+        preloadRun();
+        preloadUpcoming(1);
+        render();
+        return;
       case "start": case "new": newRun(); break;
       case "advance":
         if (state.beat===0) state.beat++;
@@ -474,11 +534,13 @@
         break;
       case "open-shop": beginTrade(); break;
       case "swap-lot": if (shadowChoice()) setLot(!state.trade.companion); break;
-      case "choose-bid": state.trade.choosing=true; break;
-      case "back-bargain": state.trade.choosing=false; break;
       case "negotiate": state.phase="bargain"; break;
-      case "gentle": case "hard": case "special": haggle(action); break;
-      case "buy": case "decline": endTrade(action==="buy" ? "bought" : "declined"); break;
+      case "offer": case "flaw-offer":
+        haggle($("#bid-number").valueAsNumber,action === "flaw-offer"); break;
+      case "buy": case "decline":
+        state.trade.reply = action === "buy" ? "accept" : "decline";
+        state.trade.regressed = false;
+        endTrade(action==="buy" ? "bought" : "declined"); break;
       case "next-customer":
         if (state.trade.outcome==="bought" && lot().item==="watch") {
           state.phase="reveal"; state.beat=0; PawnAudio.play("arcane");
@@ -486,7 +548,7 @@
         break;
       case "tomorrow":
         if (state.day===DAYS) state.phase="collection";
-        else { state.day++; state.index=0; state.fees=0; state.bought=[]; state.phase="morning"; }
+        else { state.day++; state.index=0; state.fees=0; state.bought=[]; state.phase="morning"; preloadUpcoming(0); }
         break;
       case "collect": collect(); break;
       default:
@@ -499,16 +561,34 @@
     } else save();
     render();
     if (action.startsWith("appraise-")) $(".relic")?.classList.add("scanning");
-    if (["buy","hard"].includes(action) && state.trade.outcome === "bought") panel.classList.add("deal-glow");
+    if (["buy","offer","flaw-offer"].includes(action) && state.trade.outcome === "bought") panel.classList.add("deal-glow");
   }
   const restore = $("#restore");
   restore.innerHTML = icon("eye");
   function setAdmiring(on) {
     game.classList.toggle("admiring",on);
     for (const el of [panel,hud,$("#stage-ui")]) el.inert = on;
+    panel.inert = on || panelPending;
     restore.hidden = !on;
     (on ? restore : hud.querySelector('[data-act="admire"]')).focus({preventScroll:true});
   }
+  function syncBid(control,finish) {
+    const field = $("#bid-number"), range = $("#bid-range");
+    const empty = !finish && !Number.isFinite(control.valueAsNumber);
+    const value = clamp(Math.round(control.valueAsNumber || 1),1,Number(field.max));
+    if (!empty) field.value = value;
+    range.value = value;
+    for (const label of panel.querySelectorAll(".bid-amount")) {
+      label.textContent = empty ? "—" : bidMoney(value);
+      label.closest("button").disabled = empty;
+    }
+  }
+  panel.addEventListener("input",event => {
+    if (event.target.matches(".bid-controls input")) syncBid(event.target,false);
+  });
+  panel.addEventListener("change",event => {
+    if (event.target.id === "bid-number") syncBid(event.target,true);
+  });
   document.addEventListener("click",event => {
     if (!restore.hidden) {
       event.preventDefault();
@@ -519,12 +599,12 @@
   document.addEventListener("click",event => {
     const btn = event.target.closest("[data-act]");
     if (!btn) {
-      if (timer && event.target.closest("#stage,#panel") && !modal.open) revealLine();
+      if (timer && event.target.closest("#stage,#panel") && !event.target.closest(".bid-controls") && !modal.open) revealLine();
       return;
     }
     if (btn.disabled || btn.closest("[inert]")) return;
     const a = btn.dataset.act;
-    if (!["sound","buy","decline","collect","hard","gentle","special"].includes(a) && !a.startsWith("appraise-")) PawnAudio.play("page");
+    if (!["sound","buy","decline","collect","offer","flaw-offer"].includes(a) && !a.startsWith("appraise-")) PawnAudio.play("page");
     handle(a);
   });
   document.addEventListener("keydown",event => {
@@ -549,8 +629,12 @@
   window.visualViewport?.addEventListener("scroll", syncViewportHeight, { passive: true });
   Object.defineProperty(window,"__pawnDebug",{ value:Object.freeze({
     get state() { return state && JSON.parse(JSON.stringify(state)); },
+    get trade() { return state?.trade && { ...state.trade }; },
+    get personality() { return state && personality(); },
     get sellers() { return [...sellerIds]; }
   }) });
+  preload("keeper");
+  preload("guild");
   syncViewportHeight();
   render();
 })();

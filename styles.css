@@ -44,13 +44,14 @@ button:active:not(:disabled) { filter: brightness(1.15); }
   overflow: hidden; background: var(--ink);
   --dock-height: 176px;
   --dock-bottom: max(10px,env(safe-area-inset-bottom));
-  --dock-top-space: calc(var(--dock-height) + var(--dock-bottom));
+  display: grid; grid-template-rows: minmax(0, 1fr) auto var(--dock-bottom);
 }
 @media (min-width: 520px) {
   #game { position: relative; inset: auto; max-width: 430px; height: 100vh; height: 100dvh; margin: 0 auto; }
 }
 #game:has(.choices > :nth-child(3)) { --dock-height: 240px; }
 #game[data-scene="report"] { --dock-height: 238px; }
+#game[data-scene="report"]:has(.choices > :nth-child(3)) { --dock-height: 280px; }
 #hud {
   position: absolute; top: 0; left: 0; right: 0; z-index: 5; height: 46px; min-height: 46px; padding: 0 8px 0 12px;
   display: flex; align-items: center; justify-content: space-between; gap: 5px; flex: none;
@@ -75,23 +76,21 @@ button:active:not(:disabled) { filter: brightness(1.15); }
 #stage::before {
   content: ""; position: absolute; inset: 0; background: linear-gradient(90deg,#100d1240,transparent 22% 78%,#100d1240),linear-gradient(0deg,#110d1099,#18101624 72%);
 }
-#actor {
+.actor-stage { position: absolute; inset: 0; pointer-events: none; }
+.actor {
+  opacity: 0; transition: opacity 300ms ease-out;
   display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center;
   transform: none;
   filter: brightness(1.12) saturate(1.05);
   -webkit-mask-image: radial-gradient(ellipse 65% 110% at 50% 65%,#000 60%,#000e 73%,transparent 98%);
   mask-image: radial-gradient(ellipse 65% 110% at 50% 65%,#000 60%,#000e 73%,transparent 98%);
 }
+.actor.visible { opacity: 1; }
 .shadows { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(0deg,#130e13e8,transparent 23%),radial-gradient(ellipse at 50% 36%,transparent 45%,#100b133b 76%,#0d0a1073); }
-#stage-ui { position: absolute; inset: 0; pointer-events: none; }
+#stage-ui { position: relative; grid-row: 1; width: 100%; pointer-events: none; }
 #stage-ui button { pointer-events: auto; }
-.patience { position: absolute; top: 56px; left: 13px; display: grid; grid-template-columns: 13px auto; gap: 3px 5px; align-items: center; padding: 6px 10px 7px; border: 1px solid #9e8358a8; border-radius: 9px; background: #171315e8; box-shadow: 0 3px 9px #0005; font-size: 11px; }
-.patience .icon { width: 13px; height: 13px; color: #dec18a; }
-.patience b { font-family: Georgia,serif; font-size: 12px; }
-.patience i { grid-column: 1/-1; display: block; height: 3px; background: #4a403a; overflow: hidden; border-radius: 2px; }
-.patience em { display: block; height: 100%; }
 .relic {
-  position: absolute; right: 14px; bottom: calc(var(--dock-top-space) + 12px);
+  position: absolute; right: 14px; bottom: 12px;
   width: 120px; padding: 5px 5px 7px; text-align: left; color: #f5e5c9;
   border: 1px solid #cfad72; border-radius: 5px;
   background: linear-gradient(145deg,#49382a,#1b1615 60%,#322619);
@@ -109,11 +108,9 @@ button:active:not(:disabled) { filter: brightness(1.15); }
 .relic small b { font: 600 15px/1 Georgia,serif; color: #f2ca83; margin-left: 3px; }
 .relic.scanning .relic-image::after { content: ""; position: absolute; inset: -45%; background: linear-gradient(115deg,transparent 38%,#fff0 42%,#f2c16e77 49%,#fff4ceba 50%,transparent 57%); animation: shimmer .8s ease-out both; }
 @keyframes shimmer { from { transform: translateX(-70%); } to { transform: translateX(70%); } }
-@keyframes shake { 20%,60% { transform: translateX(-3px); } 40%,80% { transform: translateX(3px); } }
-.patience.shaken { animation: shake .32s; }
 
 #panel {
-  position: absolute; inset: auto 9px var(--dock-bottom); height: var(--dock-height); min-height: max-content;
+  position: relative; grid-row: 2; width: calc(100% - 18px); margin-inline: auto; height: var(--dock-height); min-height: max-content;
   padding: 17px 16px 15px; display: flex; flex-direction: column; gap: 12px;
   background: linear-gradient(to top, rgba(8, 6, 12, 0.58) 0%, rgba(10, 8, 14, 0.34) 68%, rgba(10, 8, 14, 0.10) 100%);
   -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
@@ -179,7 +176,7 @@ button:active:not(:disabled) { filter: brightness(1.15); }
 .signature { position: absolute; left: 29px; bottom: 100%; padding-left: 10px; border-left: 1px solid #d7b67c; display: grid; gap: 3px; text-shadow: 0 1px 7px #000,0 0 12px #000; }
 .signature small { color: #ebd5b1; font: 500 10px var(--sans); letter-spacing: .2em; }
 .signature b { font: 700 20px/1.35 var(--serif); letter-spacing: .14em; }
-[data-scene="title"] #panel { height: auto; inset: auto 0 0; padding: 0 29px max(24px,env(safe-area-inset-bottom)); gap: 0; background: transparent; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+[data-scene="title"] #panel { position: absolute; grid-row: auto; width: 100%; height: auto; inset: auto 0 0; padding: 0 29px max(24px,env(safe-area-inset-bottom)); gap: 0; background: transparent; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 [data-scene="title"]::after {
   content: ""; position: absolute; z-index: 4; pointer-events: none; inset: 7px; border: 1px solid #bf99574a;
@@ -230,9 +227,9 @@ button:active:not(:disabled) { filter: brightness(1.15); }
 .totals { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; margin-top: 3px; padding: 3px 0; border-top: 1px solid #725b407a; font-size: 11px; color: #dcc9ae; }
 .totals strong { margin-left: auto; }
 .totals b { font: 600 18px/1.2 Georgia,serif; color: #ffdaa2; }
-.seal { position: absolute; display: grid; place-items: center; left: 20px; bottom: calc(var(--dock-top-space) + 18px); width: 72px; aspect-ratio: 1; background: radial-gradient(circle at 30% 20%, #efd39b,#bc8c47 58%,#996d34); border: 4px double #6b4c2f; border-radius: 46% 49% 45% 43%; color: #533718; box-shadow: 0 2px 2px #634126,inset 0 0 0 3px #d5af70,0 4px 14px #0008; font: 900 18px var(--serif); transform: rotate(-12deg); animation: stamp .28s ease-out; }
+.seal { position: absolute; display: grid; place-items: center; left: 20px; bottom: 18px; width: 72px; aspect-ratio: 1; background: radial-gradient(circle at 30% 20%, #efd39b,#bc8c47 58%,#996d34); border: 4px double #6b4c2f; border-radius: 46% 49% 45% 43%; color: #533718; box-shadow: 0 2px 2px #634126,inset 0 0 0 3px #d5af70,0 4px 14px #0008; font: 900 18px var(--serif); transform: rotate(-12deg); animation: stamp .28s ease-out; }
 @keyframes stamp { from { opacity: .15; transform: rotate(-18deg); } }
-.ending-name { position: absolute; bottom: calc(var(--dock-top-space) + 18px); width: 100%; text-align: center; text-shadow: 0 0 7px black,0 2px 5px black; }
+.ending-name { position: absolute; bottom: 18px; width: 100%; text-align: center; text-shadow: 0 0 7px black,0 2px 5px black; }
 .ending-name small { color: var(--gold); letter-spacing: .16em; }
 .ending-name h1 { margin: 3px 0 0; font: 700 28px var(--serif); }
 dialog { width: min(355px,calc(100% - 36px)); max-height: 88dvh; margin: auto; padding: 18px; border: 1px solid #bc995f; border-radius: 5px; background: linear-gradient(130deg,#302523,#19151b 75%); color: var(--ivory); box-shadow: 0 18px 65px #000b,inset 0 0 0 4px #191519,inset 0 0 0 5px #96774d44; }
@@ -274,7 +271,7 @@ dialog .choice + .choice { margin-top: 7px; }
   .title-heading h1 { font-size: 47px; }
 }
 @media (max-height: 540px) {
-  .relic { width: 88px; right: 9px; bottom: calc(var(--dock-top-space) + 6px); }
+  .relic { width: 88px; right: 9px; bottom: 6px; }
   .relic strong { font-size: 12px; }
 }
 
@@ -289,3 +286,13 @@ dialog .choice + .choice { margin-top: 7px; }
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after { animation: none !important; transition-duration: .01ms !important; }
 }
+
+#panel, #stage-ui, #hud, .shadows { transition: opacity .24s ease-out; }
+#game.admiring :is(#panel, #stage-ui, #hud, .shadows), #game.admiring::after { opacity: 0; pointer-events: none; }
+#restore {
+  position: absolute; z-index: 6; right: 10px; top: 8px; width: 42px; height: 42px;
+  display: grid; place-items: center; color: var(--gold); opacity: .78;
+  background: #171215b8; border: 1px solid #b39160; border-radius: 50%;
+}
+#restore[hidden] { display: none; }
+.relic .companion { margin-top: 4px; color: var(--gold); }

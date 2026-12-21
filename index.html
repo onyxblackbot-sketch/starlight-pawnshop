@@ -17,11 +17,15 @@
   <main id="game" aria-label="星塵當鋪">
     <header id="hud"></header>
     <section id="stage" aria-label="場景">
-      <img id="actor" src="./assets/char-keeper.webp" alt="墨墨">
+      <div class="actor-stage">
+        <img class="actor visible" src="./assets/char-keeper.webp" alt="墨墨">
+        <img class="actor" alt="" aria-hidden="true">
+      </div>
       <div class="shadows" aria-hidden="true"></div>
-      <div id="stage-ui"></div>
     </section>
+    <div id="stage-ui"></div>
     <section id="panel"></section>
+    <button type="button" id="restore" aria-label="恢復遊戲畫面" hidden></button>
     <dialog id="modal" aria-labelledby="modal-title"></dialog>
   </main>
   <noscript>打開 JavaScript，就能進店和墨墨一起營業囉。</noscript>

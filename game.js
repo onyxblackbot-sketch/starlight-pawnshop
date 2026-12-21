@@ -75,6 +75,12 @@
   }
   let saved = read(saveKey), state = null, storageOK = true;
   if (!validSave(saved)) saved = null;
+  else if (encounterPhases.includes(saved.phase)) {
+    // A trade already in progress in 3.0 may carry the older red line or verdict.
+    const t = saved.trade, l = rules.lot(saved);
+    t.insultLine = Math.min(t.insultLine,rules.openingInsultLine(l));
+    if (t.verdict !== null) t.verdict = rules.magicVerdict(l);
+  }
   const history = read(archiveKey);
   const archive = {
     best: Number.isSafeInteger(history?.best) ? history.best : 0,
@@ -407,7 +413,7 @@
         break;
       }
       case "guide":
-        openModal("遊戲指南",`<dl><dt>兩期借據</dt><dd>${money(economy.start)} 起家，每天兩位客人。第三晚扣 ${money(economy.midterm)}，第五晚再扣 ${money(economy.goal)}。任一期現金不足，當晚封店。上方尾款缺口已預留未付的第一期。</dd><dt>把鑑定留給哪一單？</dt><dd>免費瞄一眼只看外觀。墨墨每天細查一次，收開價 5%，最低 60G。魔導驗真偽全局限用 2 次，收開價 10%，且偶爾會受魔力干擾而看走眼（約 15%，懷錶除外）。費用四捨五入至 10G。點古物卡重讀已取得的線索。</dd><dt>聽口氣，選出價</dt><dd>輸入金額或拖滑桿。太低、重複或倒退都可能氣走客人。細查或魔導後，每單可指出疑點一次。心虛、急迫或精明的客人較會讓步；高傲、火爆或神祕的客人可能咬死價格或當場走人。</dd><dt>打烊與留店</dt><dd>打烊逐件賣出，熱門標籤加成後另有 ±10% 波動。五晚店租依序為 ${economy.rents.join("／")}G，欠租次晚補。灰鴉的兩件貨擇一談；星辰懷錶留店保管，不可轉賣、不可指出疑點。持錶繳清可開真結局；未持錶且尾款前達 ${money(economy.rich)} 可開富豪結局。</dd></dl>`); break;
+        openModal("遊戲指南",`<dl><dt>兩期借據</dt><dd>${money(economy.start)} 起家，每天兩位客人。第三晚扣 ${money(economy.midterm)}，第五晚再扣 ${money(economy.goal)}。任一期現金不足，當晚封店。上方尾款缺口已預留未付的第一期。</dd><dt>把鑑定留給哪一單？</dt><dd>免費瞄一眼只看外觀。墨墨每天細查一次，收開價 5%，最低 60G。魔導驗真偽全局限用 2 次，收開價 10%，判定真偽 100% 準確，只回報「傾向真品」或「疑似贗品」。費用四捨五入至 10G。點古物卡重讀已取得的線索。</dd><dt>聽口氣，選出價</dt><dd>輸入金額或拖滑桿。先砍一半試探沒關係，再聽口氣慢慢加價。別亂開二折羞辱人，也別原地踏步或越出越低。細查或魔導後，每單可指出疑點一次。心虛、急迫或精明的客人較會讓步；高傲、火爆或神祕的客人可能咬死價格，耐性耗盡就會走人。</dd><dt>打烊與留店</dt><dd>打烊逐件賣出，熱門標籤加成後另有 ±10% 波動。五晚店租依序為 ${economy.rents.join("／")}G，欠租次晚補。灰鴉的兩件貨擇一談；星辰懷錶留店保管，不可轉賣、不可指出疑點。持錶繳清可開真結局；未持錶且尾款前達 ${money(economy.rich)} 可開富豪結局。</dd></dl>`); break;
       case "menu": openModal("營業選單",`<p>第 ${state.day} 天 ・ ${storageOK ? "進度已儲存" : "目前只能在本頁繼續遊玩"}</p>`+button("close","繼續遊玩","chat","","gold")+button("guide","遊戲指南","book")+button("gallery","結局圖鑑","gallery")+button("title","回到大廳","shop")); break;
       case "gallery": gallery(); break;
       default:

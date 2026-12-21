@@ -8,11 +8,11 @@ function createPawnRules(data, random = Math.random) {
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
   const sellers = Object.keys(stock);
   const traits = {
-    desperate: { floor:.66, red:.79, walk:.75, concede:.52, surprise:.30 },
-    shrewd:    { floor:.86, red:.84, walk:.86, concede:.26, surprise:.09 },
-    proud:     { floor:.92, red:.89, walk:.94, concede:.20, surprise:.06 },
-    fiery:     { floor:.78, red:.91, walk:.94, concede:.36, surprise:.15 },
-    enigmatic: { floor:.82, red:.83, walk:.84, concede:.32, surprise:.13 }
+    desperate: { floor:.66, walk:.90, concede:.70, surprise:.30 },
+    shrewd:    { floor:.86, walk:.93, concede:.48, surprise:.09 },
+    proud:     { floor:.92, walk:.94, concede:.20, surprise:.06 },
+    fiery:     { floor:.78, walk:.94, concede:.17, surprise:.15 },
+    enigmatic: { floor:.82, walk:.92, concede:.32, surprise:.13 }
   };
   function newRun() {
     const deck = [...sellers];
@@ -32,11 +32,13 @@ function createPawnRules(data, random = Math.random) {
     return who === "shadow" && !companion ? watch : stock[who][pick];
   }
   const lot = s => lotAt(s,s.index,s.trade.companion);
+  const openingInsultLine = l => Math.floor(l.ask*.25);
+  const magicVerdict = l => l.grade === "假貨" ? "疑似贗品" : "傾向真品";
   function beginTrade(s,companion=false) {
     const l = lotAt(s,s.index,companion), type = traits[characters[entry(s).who].personality];
     const floor = Math.round(l.ask * type.floor * uniform(.91,1.05));
     const maxMood = integer(85,125);
-    s.trade = { companion, ask:l.ask, floor, insultLine:Math.round(floor * (type.red + uniform(-.03,.03))),
+    s.trade = { companion, ask:l.ask, floor, insultLine:Math.min(floor-1,openingInsultLine(l)),
       maxMood, mood:maxMood, prevOffer:null, level:0, verdict:null, detailed:false, used:false, reaction:null,
       regressed:false, reply:null };
     s.phase = "arrival";
@@ -64,8 +66,7 @@ function createPawnRules(data, random = Math.random) {
     if (level === 2) { s.detailedLeft--; t.detailed = true; }
     if (level === 3) {
       s.magicLeft--;
-      const genuine = l.grade !== "假貨", mistaken = l.item !== "watch" && random() < .15;
-      t.verdict = genuine !== mistaken ? "傾向真品" : "疑似贗品";
+      t.verdict = magicVerdict(l);
     }
     t.level = level;
     s.phase = "report";
@@ -94,6 +95,10 @@ function createPawnRules(data, random = Math.random) {
     if (s.phase !== "bargain" || !Number.isFinite(amount) || amount < 1 || s.gold < 1 || (doubt && !specialReady(s))) return;
     const bid = clamp(Math.round(amount),1,Math.min(t.ask,s.gold));
     const persona = characters[entry(s).who].personality, type = traits[persona];
+    const opening = lot(s).ask;
+    const safeOpening = t.prevOffer === null && bid >= opening*.30;
+    const probing = safeOpening && bid >= Math.round(opening*.40) && bid <= Math.round(opening*.55);
+    const spendMood = n => { t.mood = Math.max(safeOpening ? 1 : 0,t.mood-n); };
     t.regressed = t.prevOffer !== null && bid <= t.prevOffer;
     t.prevOffer = bid;
     t.reaction = null;
@@ -102,9 +107,10 @@ function createPawnRules(data, random = Math.random) {
       const l = lot(s), receptive = ["desperate","shrewd"].includes(persona) || l.grade === "假貨";
       if (!receptive && random() < (l.flaw ? .38 : .78)) {
         t.reaction = "offended";
-        if (random() < .50) return finish(s,"angry","walkout");
+        spendMood(60);
+        if (!t.mood || (!safeOpening && bid < t.insultLine && random() < type.walk)) return finish(s,"angry","walkout");
+        if (probing) t.ask = Math.max(t.floor,t.ask - Math.max(1,Math.round((t.ask-t.floor)*.10)));
         t.floor = t.ask;
-        t.mood = Math.max(1,t.mood - 68);
         if (bid === t.ask) finish(s,"bought","accept");
         else t.reply = "locked";
         return;
@@ -114,26 +120,29 @@ function createPawnRules(data, random = Math.random) {
       t.insultLine = Math.round(t.insultLine*.82);
     }
     if (bid === t.ask) return finish(s,"bought","accept");
-    const spend = n => { t.mood = Math.max(0,t.mood-Math.ceil(n*(doubt ? .5 : 1))); };
+    const spend = n => spendMood(doubt ? Math.ceil(n/2) : n);
     if (t.regressed) spend(integer(25,45));
-    if (t.mood === 0) return finish(s,"angry","walkout");
+    if (!safeOpening && t.mood === 0) return finish(s,"angry","walkout");
     const insult = bid < t.insultLine, near = bid >= t.floor*.92, above = bid >= t.floor;
-    if (insult && random() < type.walk) return finish(s,"angry","insult");
+    if (!safeOpening && insult && random() < type.walk) return finish(s,"angry","insult");
     const distance = (bid-t.floor)/Math.max(1,t.ask-t.floor);
     const chance = above ? clamp(.70+.27*distance+uniform(-.1,.1)+(doubt ? .18 : 0),.55,.98)
       : near && t.floor < t.ask ? type.surprise+(doubt ? .16 : 0) : 0;
-    if (random() < chance) {
+    if (!probing && random() < chance) {
       t.ask = bid;
       return finish(s,"bought",above ? "accept" : "surpriseAccept");
     }
-    spend(insult ? integer(45,70) : near ? integer(14,29) : integer(30,55));
+    spend(insult ? integer(45,70) : near ? integer(9,15) : integer(20,28));
     if (!t.mood) return finish(s,"angry","walkout");
     if (t.floor === t.ask) { t.reply = "locked"; return; }
     const rate = (insult ? .07 : type.concede) * (doubt ? 1.65 : 1);
     const counter = above ? bid+Math.max(1,Math.round((t.ask-bid)*uniform(.04,.16))) :
       t.ask-Math.max(1,Math.round((t.ask-t.floor)*rate*uniform(.8,1.2)));
     t.ask = clamp(counter,t.floor,t.ask);
-    t.reply = t.mood <= 30 ? "counterTense" : insult ? "warning" : above ? "finalNear" : near ? "counterWavering" : "counterCalm";
+    if (probing && ["proud","fiery"].includes(persona)) t.reply = "warning";
+    else if (t.mood <= 30) t.reply = "counterTense";
+    else if (insult) t.reply = "warning";
+    else t.reply = above ? "finalNear" : near ? "counterWavering" : "counterCalm";
   }
   function nextCustomer(s) {
     if (!["result","reveal"].includes(s.phase)) return;
@@ -173,6 +182,6 @@ function createPawnRules(data, random = Math.random) {
     s.beat = 0;
   }
   return { DAYS, DAILY, sellers, clamp, newRun, entry, lotAt, lot, beginTrade, swapLot, negotiate, fee, canAppraise,
-    appraise, specialReady, haggle, decline, nextCustomer, tomorrow, collect };
+    openingInsultLine, magicVerdict, appraise, specialReady, haggle, decline, nextCustomer, tomorrow, collect };
 }
 if (typeof module !== "undefined") module.exports = createPawnRules;

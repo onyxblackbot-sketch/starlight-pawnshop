@@ -6,13 +6,14 @@ function createPawnRules(data, random = Math.random) {
   const uniform = (lo, hi) => lo + random() * (hi - lo);
   const integer = (lo, hi) => Math.floor(uniform(lo, hi + 1));
   const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+  const roundPrice = n => Math.round(n / 10) * 10;
   const sellers = Object.keys(stock);
   const traits = {
-    desperate: { floor:.66, walk:.90, concede:.70, surprise:.30 },
-    shrewd:    { floor:.86, walk:.93, concede:.48, surprise:.09 },
-    proud:     { floor:.92, walk:.94, concede:.20, surprise:.06 },
-    fiery:     { floor:.78, walk:.94, concede:.17, surprise:.15 },
-    enigmatic: { floor:.82, walk:.92, concede:.32, surprise:.13 }
+    desperate: { floor:.55, walk:.90, concede:.75, surprise:.30 },
+    shrewd:    { floor:.72, walk:.93, concede:.58, surprise:.09 },
+    proud:     { floor:.78, walk:.94, concede:.36, surprise:.06 },
+    fiery:     { floor:.65, walk:.94, concede:.42, surprise:.15 },
+    enigmatic: { floor:.68, walk:.92, concede:.50, surprise:.13 }
   };
   function newRun() {
     const deck = [...sellers];
@@ -36,7 +37,7 @@ function createPawnRules(data, random = Math.random) {
   const magicVerdict = l => l.grade === "假貨" ? "疑似贗品" : "傾向真品";
   function beginTrade(s,companion=false) {
     const l = lotAt(s,s.index,companion), type = traits[characters[entry(s).who].personality];
-    const floor = Math.round(l.ask * type.floor * uniform(.91,1.05));
+    const floor = roundPrice(l.ask * type.floor * uniform(.91,1.05));
     const maxMood = integer(85,125);
     s.trade = { companion, ask:l.ask, floor, insultLine:Math.min(floor-1,openingInsultLine(l)),
       maxMood, mood:maxMood, prevOffer:null, level:0, verdict:null, detailed:false, used:false, reaction:null,
@@ -90,11 +91,17 @@ function createPawnRules(data, random = Math.random) {
     s.trade.reaction = null;
     finish(s,"declined","decline");
   }
+  function counterPrice(t,price) {
+    const ceiling = Math.floor((t.ask - 10) / 10) * 10;
+    return Math.max(t.floor, Math.min(roundPrice(price), ceiling));
+  }
   function haggle(s,amount,doubt=false) {
     const t = s.trade;
     if (s.phase !== "bargain" || !Number.isFinite(amount) || amount < 1 || s.gold < 1 || (doubt && !specialReady(s))) return;
     const bid = clamp(Math.round(amount),1,Math.min(t.ask,s.gold));
     const persona = characters[entry(s).who].personality, type = traits[persona];
+    // Legacy v5 trades can have odd prices. Honour the standing ask, including locked deals.
+    t.floor = Math.min(t.ask, Math.ceil(t.floor / 10) * 10);
     const opening = t.ask;
     const safeOpening = t.prevOffer === null && bid >= opening*.30;
     const probing = safeOpening && bid >= Math.round(opening*.40) && bid <= Math.round(opening*.55);
@@ -109,15 +116,15 @@ function createPawnRules(data, random = Math.random) {
         t.reaction = "offended";
         spendMood(60);
         if (!t.mood || (!safeOpening && bid < t.insultLine && random() < type.walk)) return finish(s,"angry","walkout");
-        if (probing) t.ask = Math.max(t.floor,t.ask - Math.max(1,Math.round((t.ask-t.floor)*.10)));
+        if (probing) t.ask = counterPrice(t,t.ask - (t.ask-t.floor)*.10);
         t.floor = t.ask;
         if (bid === t.ask) finish(s,"bought","accept");
         else t.reply = "locked";
         return;
       }
       t.reaction = "yielded";
-      t.floor = Math.round(t.floor*.82);
-      t.insultLine = Math.round(t.insultLine*.82);
+      t.floor = roundPrice(t.floor*.82);
+      t.insultLine = clamp(Math.round(t.insultLine*.82),1,t.floor-1);
     }
     if (bid === t.ask) return finish(s,"bought","accept");
     const spend = n => spendMood(doubt ? Math.ceil(n/2) : n);
@@ -135,10 +142,22 @@ function createPawnRules(data, random = Math.random) {
     spend(insult ? integer(45,70) : near ? integer(9,15) : integer(14,22));
     if (!t.mood) return finish(s,"angry","walkout");
     if (t.floor === t.ask) { t.reply = "locked"; return; }
-    const rate = (insult ? .07 : type.concede) * (doubt ? 1.65 : 1);
-    const counter = above ? bid+Math.max(1,Math.round((t.ask-bid)*uniform(.04,.16))) :
-      t.ask-Math.max(1,Math.round((t.ask-t.floor)*rate*uniform(.8,1.2)));
-    t.ask = clamp(counter,t.floor,t.ask);
+    const gap = t.ask-bid;
+    let counter;
+    if (above && !probing) {
+      counter = bid+gap*uniform(.04,.16);
+    } else {
+      let cut = (t.ask-t.floor)*(insult ? .07 : type.concede)*uniform(.8,1.2);
+      // A probing opener meets the player one sixth to halfway across the gap.
+      if (probing) cut = clamp(cut,gap/6,gap/2);
+      counter = t.ask-cut*(doubt ? 1.65 : 1);
+    }
+    const nextAsk = counterPrice(t,counter);
+    if (!probing && nextAsk <= bid) {
+      t.ask = bid;
+      return finish(s,"bought","accept");
+    }
+    t.ask = nextAsk;
     if (probing && ["proud","fiery"].includes(persona)) t.reply = "warning";
     else if (t.mood <= 30) t.reply = "counterTense";
     else if (insult) t.reply = "warning";

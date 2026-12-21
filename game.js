@@ -51,7 +51,7 @@
     if (!s || s.version !== 5 || !phases.includes(s.phase) || !between(s.day,1,DAYS) ||
         !between(s.index,0,DAILY-1) || !between(s.beat,0,1) || !Number.isSafeInteger(s.gold) || s.gold < 0 ||
         !Number.isSafeInteger(s.fees) || !Number.isSafeInteger(s.arrears) || typeof s.hasWatch !== "boolean" ||
-        !between(s.detailedLeft,0,1) || !between(s.magicLeft,0,2) || typeof s.midtermPaid !== "boolean" ||
+        !between(s.detailedLeft,0,economy.detailedPerDay) || !between(s.magicLeft,0,economy.magicPerRun) || typeof s.midtermPaid !== "boolean" ||
         (s.day > 3) !== s.midtermPaid || (s.phase === "midterm" && s.day !== 3) ||
         (s.phase === "collection" && s.day !== DAYS) || !Array.isArray(s.bought) || s.bought.length > DAILY ||
         !s.bought.every(b => b && between(b.index,0,1) && Number.isSafeInteger(b.price) && (b.sale === undefined ? !["night","midterm","collection","ending"].includes(s.phase) : Number.isSafeInteger(b.sale)))) return false;
@@ -78,7 +78,7 @@
   else if (encounterPhases.includes(saved.phase)) {
     // A trade already in progress in 3.0 may carry the older red line or verdict.
     const t = saved.trade, l = rules.lot(saved);
-    t.insultLine = Math.min(t.insultLine,rules.openingInsultLine(l));
+    t.insultLine = Math.min(t.insultLine,rules.openingInsultLine(t.prevOffer === null ? t : l));
     if (t.verdict !== null) t.verdict = rules.magicVerdict(l);
   }
   const history = read(archiveKey);
@@ -155,7 +155,13 @@
     return tool("sound",PawnAudio.muted ? "開啟聲音" : "靜音",PawnAudio.muted ? "mute" : "sound");
   }
   function debtStatus() {
-    if (state.phase === "ending") return state.ending === "lost" ? `第 ${state.day} 晚封店・短缺 ${money((state.day===3 ? economy.midterm : economy.goal)-state.score)}` : `兩期已清償・繳款後餘 ${money(state.gold)}`;
+    if (state.phase === "ending") {
+      if (state.ending !== "lost") return `兩期已清償・繳款後餘 ${money(state.gold)}`;
+      // Older endings recorded their balance but used different repayment amounts.
+      const balance = Number.isSafeInteger(state.shortfall) && state.shortfall > 0
+        ? "短缺 "+money(state.shortfall) : "帳上餘 "+money(state.score);
+      return `第 ${state.day} 晚封店・${balance}`;
+    }
     const gap = n => state.gold >= n ? "已備足" : "差 "+money(n-state.gold);
     const mid = state.midtermPaid ? "已繳" : gap(economy.midterm);
     const final = gap(economy.goal+(state.midtermPaid ? 0 : economy.midterm));
@@ -316,7 +322,7 @@
   function encounterScene() {
     const t = state.trade, l = lot(), who = entry().who, c = characters[who];
     const feeButton = (level,label,symbol) => {
-      const quota = level === 2 ? (state.detailedLeft ? "今日 1/1" : "今日已用完") : level === 3 ? `全局 ${state.magicLeft}/2` : "";
+      const quota = level === 2 ? `今日 ${state.detailedLeft}/${economy.detailedPerDay}` : level === 3 ? `全局 ${state.magicLeft}/${economy.magicPerRun}` : "";
       const cost = money(rules.fee(state,level));
       return button("appraise-"+level,label+(quota ? `<small>${quota}</small>` : ""),symbol,cost,level===1?"fav":"",!rules.canAppraise(state,level));
     };
@@ -328,7 +334,7 @@
     } else if (state.phase === "report") {
       scene("keeper",context,appraisal(),feeButton(1,"免費瞄一眼","lens")+detail+magic+forward("negotiate","開始談價"),appraisalSlip());
     } else if (state.phase === "bargain") {
-      const max = Math.min(t.ask,state.gold), bid = max;
+      const max = Math.min(t.ask,state.gold), bid = t.prevOffer === null ? max : clamp(t.prevOffer,1,max);
       const controls = max ? `<div class="bid-controls"><label for="bid-number">你的出價</label><div class="bid-field"><input id="bid-number" type="text" inputmode="numeric" autocomplete="off" pattern="[0-9]*" data-max="${max}" value="${bid}"><span>G</span></div><input id="bid-range" type="range" aria-label="調整出價" min="1" max="${max}" value="${bid}"></div>` : '<p class="no-bid">身上沒有金幣，無法出價。</p>';
       const amount = `<em class="bid-amount">${bidMoney(bid)}</em>`;
       let choices = max ? button("offer","出價 "+amount,"coin","","gold") : "";
@@ -413,7 +419,7 @@
         break;
       }
       case "guide":
-        openModal("遊戲指南",`<dl><dt>兩期借據</dt><dd>${money(economy.start)} 起家，每天兩位客人。第三晚扣 ${money(economy.midterm)}，第五晚再扣 ${money(economy.goal)}。任一期現金不足，當晚封店。上方尾款缺口已預留未付的第一期。</dd><dt>把鑑定留給哪一單？</dt><dd>免費瞄一眼只看外觀。墨墨每天細查一次，收開價 5%，最低 60G。魔導驗真偽全局限用 2 次，收開價 10%，判定真偽 100% 準確，只回報「傾向真品」或「疑似贗品」。費用四捨五入至 10G。點古物卡重讀已取得的線索。</dd><dt>聽口氣，選出價</dt><dd>輸入金額或拖滑桿。先砍一半試探沒關係，再聽口氣慢慢加價。別亂開二折羞辱人，也別原地踏步或越出越低。細查或魔導後，每單可指出疑點一次。心虛、急迫或精明的客人較會讓步；高傲、火爆或神祕的客人可能咬死價格，耐性耗盡就會走人。</dd><dt>打烊與留店</dt><dd>打烊逐件賣出，熱門標籤加成後另有 ±10% 波動。五晚店租依序為 ${economy.rents.join("／")}G，欠租次晚補。灰鴉的兩件貨擇一談；星辰懷錶留店保管，不可轉賣、不可指出疑點。持錶繳清可開真結局；未持錶且尾款前達 ${money(economy.rich)} 可開富豪結局。</dd></dl>`); break;
+        openModal("遊戲指南",`<dl><dt>兩期借據</dt><dd>${money(economy.start)} 起家，每天兩位客人。第三晚扣 ${money(economy.midterm)}，第五晚再扣 ${money(economy.goal)}。任一期現金不足，當晚封店。上方尾款缺口已預留未付的第一期。</dd><dt>把鑑定留給哪一單？</dt><dd>免費瞄一眼只看外觀。墨墨每天可細查 ${economy.detailedPerDay} 次，每件限一次，收開價 4%，最低 50G。魔導驗真偽全局限用 ${economy.magicPerRun} 次，收開價 8%，判定真偽 100% 準確，只回報「傾向真品」或「疑似贗品」。費用四捨五入至 10G。點古物卡重讀已取得的線索。</dd><dt>聽口氣，選出價</dt><dd>輸入金額或拖滑桿。先砍一半試探沒關係，對方還價後，滑桿會停在你上次的出價，可以接著加。別亂開二折羞辱人，也別原地踏步或越出越低。細查或魔導後，每單可指出疑點一次。心虛、急迫或精明的客人較會讓步；高傲、火爆或神祕的客人可能咬死價格，耐性耗盡就會走人。</dd><dt>打烊與留店</dt><dd>打烊逐件賣出，熱門標籤加成後另有 ±10% 波動。五晚店租依序為 ${economy.rents.join("／")}G，欠租次晚補。灰鴉的兩件貨擇一談；星辰懷錶留店保管，不可轉賣、不可指出疑點。持錶繳清可開真結局；未持錶且尾款前達 ${money(economy.rich)} 可開富豪結局。</dd></dl>`); break;
       case "menu": openModal("營業選單",`<p>第 ${state.day} 天 ・ ${storageOK ? "進度已儲存" : "目前只能在本頁繼續遊玩"}</p>`+button("close","繼續遊玩","chat","","gold")+button("guide","遊戲指南","book")+button("gallery","結局圖鑑","gallery")+button("title","回到大廳","shop")); break;
       case "gallery": gallery(); break;
       default:

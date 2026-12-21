@@ -24,7 +24,7 @@ function createPawnRules(data, random = Math.random) {
     [deck[late],deck[shadow]] = [deck[shadow],deck[late]];
     const schedule = deck.slice(0,DAYS * DAILY).map(who => ({ who, pick:integer(0,stock[who].length-1) }));
     return { version:5, day:1, index:0, beat:0, phase:"intro", gold:economy.start, fees:0, arrears:0,
-      detailedLeft:1, magicLeft:2, midtermPaid:false, bought:[], hasWatch:false, trade:null, schedule };
+      detailedLeft:economy.detailedPerDay, magicLeft:economy.magicPerRun, midtermPaid:false, bought:[], hasWatch:false, trade:null, schedule };
   }
   const entry = (s,index=s.index) => s.schedule[(s.day-1)*DAILY+index];
   function lotAt(s,index,companion) {
@@ -50,9 +50,9 @@ function createPawnRules(data, random = Math.random) {
     if (s.phase === "arrival" || s.phase === "report") s.phase = "bargain";
   }
   function fee(s,level) {
-    const ask = lot(s).ask;
-    if (level === 2) return Math.max(60,Math.round(ask*.05/10)*10);
-    return level === 3 ? Math.round(ask*.10/10)*10 : 0;
+    const ask = s.trade.ask;
+    if (level === 2) return Math.max(50,Math.round(ask*.04/10)*10);
+    return level === 3 ? Math.round(ask*.08/10)*10 : 0;
   }
   function canAppraise(s,level) {
     return ["arrival","report"].includes(s.phase) && [1,2,3].includes(level) &&
@@ -95,7 +95,7 @@ function createPawnRules(data, random = Math.random) {
     if (s.phase !== "bargain" || !Number.isFinite(amount) || amount < 1 || s.gold < 1 || (doubt && !specialReady(s))) return;
     const bid = clamp(Math.round(amount),1,Math.min(t.ask,s.gold));
     const persona = characters[entry(s).who].personality, type = traits[persona];
-    const opening = lot(s).ask;
+    const opening = t.ask;
     const safeOpening = t.prevOffer === null && bid >= opening*.30;
     const probing = safeOpening && bid >= Math.round(opening*.40) && bid <= Math.round(opening*.55);
     const spendMood = n => { t.mood = Math.max(safeOpening ? 1 : 0,t.mood-n); };
@@ -132,7 +132,7 @@ function createPawnRules(data, random = Math.random) {
       t.ask = bid;
       return finish(s,"bought",above ? "accept" : "surpriseAccept");
     }
-    spend(insult ? integer(45,70) : near ? integer(9,15) : integer(20,28));
+    spend(insult ? integer(45,70) : near ? integer(9,15) : integer(14,22));
     if (!t.mood) return finish(s,"angry","walkout");
     if (t.floor === t.ask) { t.reply = "locked"; return; }
     const rate = (insult ? .07 : type.concede) * (doubt ? 1.65 : 1);
@@ -160,7 +160,7 @@ function createPawnRules(data, random = Math.random) {
   }
   function nextDay(s) {
     s.day++;
-    Object.assign(s,{ index:0, fees:0, bought:[], trade:null, detailedLeft:1, phase:"morning" });
+    Object.assign(s,{ index:0, fees:0, bought:[], trade:null, detailedLeft:economy.detailedPerDay, phase:"morning" });
   }
   function tomorrow(s) {
     if (s.phase !== "night") return;
@@ -178,6 +178,7 @@ function createPawnRules(data, random = Math.random) {
     }
     s.score = balance;
     s.ending = balance < due ? "lost" : s.hasWatch ? "heir" : balance >= economy.rich ? "rich" : "safe";
+    if (s.ending === "lost") s.shortfall = due - balance;
     s.phase = "ending";
     s.beat = 0;
   }
